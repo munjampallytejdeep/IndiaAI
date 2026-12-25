@@ -1,0 +1,10 @@
+node_modules
+**/dist
+.git
+.env
+.env.*
+data
+evals/reports
+test-results
+playwright-report
+packages/db/src/generatedtwiggy_genie_v1

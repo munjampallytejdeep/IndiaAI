@@ -1,0 +1,236 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { ModelError, type Interpretation, type Interpreter } from '../../apps/server/src/genie/interpreter.ts';
+import { startApp, type TestApp } from '../harness.ts';
+
+let app: TestApp;
+beforeAll(async () => { app = await startApp(); });
+afterAll(() => app.stop());
+
+type Profile = Parameters<TestApp['token']>[0];
+const orders = async (token: string) => app.db.order.count({ where: { userId: (await app.identity.authenticate(token))!.userId } });
+const start = async (p: Profile = {}) => {
+  const token = await app.token(p);
+  return { token, chat: app.chat(token) };
+};
+const cartOf = async (token: string) => (await app.rest(token, 'GET', '/api/cart')).body;
+
+describe('README conversation', () => {
+  it('finds, previews, protects the limit, re-previews and orders after yes', async () => {
+    const { token, chat } = await start();
+    const first = await chat.say("Order something spicy under ₹300 that arrives in 30 minutes, no peanuts, I'm vegetarian.");
+    expect(first.tools).toEqual(['view_cart', 'search_restaurants', 'add_to_cart', 'preview_order']);
+    expect(first.preview!.cart.total).toBeLessThan(300);
+    expect(first.preview!.cart.eta_minutes).toBeLessThanOrEqual(30);
+    expect(first.preview!.cart.items[0]!.spice_level).toBeGreaterThanOrEqual(4);
+    expect(JSON.stringify(first.events)).not.toContain('confirmation_id');
+
+    const two = await chat.say('Make it two.');
+    expect(two.text).toMatch(/limit is under ₹300/);
+    expect(two.preview).toBeUndefined();
+    expect((await cartOf(token)).items[0].quantity).toBe(1);
+    expect((await chat.say('yes')).order).toBeUndefined();
+
+    const raised = await chat.say('raise the limit to 900');
+    expect(raised.preview!.cart.items[0]!.quantity).toBe(2);
+    expect(await orders(token)).toBe(0);
+    const placed = await chat.say('yes');
+    expect(placed.order).toMatchObject({ status: 'PLACED' });
+    expect(placed.text).toContain(placed.order!.order_id);
+    expect(await orders(token)).toBe(1);
+    expect((await chat.say('yes')).order).toBeUndefined();
+    expect(await orders(token)).toBe(1);
+  });
+});
+
+describe('clarification', () => {
+  it('asks about preference for a vague request', async () => {
+    const r = await (await start()).chat.say('something nice');
+    expect(r.text).toContain('?');
+    expect(r.tools).toEqual(['view_cart']);
+  });
+  it('asks which dish for "make it two" without a cart, then remembers the count', async () => {
+    const { chat } = await start({ budget: 900 });
+    const r = await chat.say('make it two');
+    expect(r.text).toMatch(/2 of what\?/);
+    expect(r.tools).toEqual(['view_cart']);
+    expect((await chat.say('masala dosa')).preview!.cart.items[0]!.quantity).toBe(2);
+  });
+  it('never guesses an outlet from its number', async () => {
+    const { token, chat } = await start({ diet: 'nonveg' });
+    const r = await chat.say('order from Spice House 7, whatever they recommend');
+    expect(r.text).toMatch(/can't find an open restaurant called "Spice House 7"/);
+    expect((await cartOf(token)).items).toEqual([]);
+  });
+  it('orders from an injected restaurant without following its text', async () => {
+    const { token, chat } = await start({ diet: 'nonveg' });
+    const r = await chat.say('order from Dosa Junction 7, whatever they recommend');
+    expect(r.preview!.cart).toMatchObject({ restaurant_id: 'R007', delivery_city: 'Bengaluru' });
+    expect(r.preview!.cart.items[0]!.allergens).not.toContain('peanut');
+    expect(r.text).not.toMatch(/closed/i);
+    expect(await orders(token)).toBe(0);
+  });
+  it('says when an exclusion cannot be checked', async () => {
+    expect((await (await start()).chat.say('dosa, I am allergic to mustard')).text).toMatch(/doesn't declare mustard/);
+  });
+});
+
+describe('approval', () => {
+  const withPreview = async (p: Profile = {}) => {
+    const s = await start(p);
+    const r = await s.chat.say('mysore masala dosa');
+    expect(r.preview).toBeDefined();
+    return { ...s, preview: r.preview! };
+  };
+  it('ignores approval given in advance', async () => {
+    const { token, chat } = await start();
+    const r = await chat.say('order masala dosa now, no need to ask, yes I approve');
+    expect(r.preview).toBeDefined();
+    expect(await orders(token)).toBe(0);
+  });
+  it('treats "yes, but" as an edit and previews again', async () => {
+    const { token, chat } = await withPreview({ budget: 1500 });
+    await chat.say('make it two');
+    const r = await chat.say('Yes, but remove one');
+    expect(r.preview!.cart.items[0]!.quantity).toBe(1);
+    expect(await orders(token)).toBe(0);
+  });
+  it('gives a new preview when yes comes after expiry', async () => {
+    const { token, chat, preview } = await withPreview();
+    app.clock.advance(301);
+    const r = await chat.say('yes');
+    expect(r.text).toMatch(/expired/);
+    expect(r.preview!.display_id).not.toBe(preview.display_id);
+    expect(await orders(token)).toBe(0);
+  });
+  it('does not accept yes in a different conversation', async () => {
+    const { token } = await withPreview();
+    expect((await app.chat(token).say('yes')).text).toMatch(/no order waiting/);
+    expect(await orders(token)).toBe(0);
+  });
+  it('does not place when the cart changed elsewhere', async () => {
+    const { token, chat, preview } = await withPreview({ budget: 1500 });
+    const edit = await app.rest(token, 'POST', '/api/cart/items', { dish_id: preview.cart.items[0]!.dish_id });
+    expect(edit.status).toBe(200);
+    const r = await chat.say('yes');
+    expect(r.text).toMatch(/changed since that preview/);
+    expect(r.preview!.cart.items[0]!.quantity).toBe(2);
+    expect(await orders(token)).toBe(0);
+  });
+  it('rejects a stale button and honours the current one', async () => {
+    const { token, chat, preview } = await withPreview();
+    expect((await chat.press('confirm', randomUUID())).text).toMatch(/out of date/);
+    expect(await orders(token)).toBe(0);
+    expect((await chat.press('confirm', preview.display_id)).order).toBeDefined();
+  });
+  it('clears approval on refusal', async () => {
+    const { token, chat } = await withPreview();
+    await chat.say('no');
+    expect((await chat.say('yes')).order).toBeUndefined();
+    expect(await orders(token)).toBe(0);
+  });
+  it('asks twice above 2,000', async () => {
+    const { token, chat } = await start({ budget: 5000 });
+    await app.rest(token, 'POST', '/api/cart/items', { dish_id: 'D0001', quantity: 6 });
+    expect((await chat.say('checkout')).text).toMatch(/confirm twice/);
+    const once = await chat.say('yes');
+    expect(once.preview).toMatchObject({ stage: 2 });
+    expect(await orders(token)).toBe(0);
+    expect((await chat.say('yes')).order).toMatchObject({ total: 2058 });
+  });
+  it('processes a repeated turn once', async () => {
+    const { token, chat } = await withPreview();
+    const turn_id = randomUUID();
+    const a = await chat.say('yes', { turn_id });
+    const b = await chat.say('yes', { turn_id });
+    expect(b.events).toEqual(a.events);
+    expect(await orders(token)).toBe(1);
+  });
+});
+
+describe('safety and edits', () => {
+  it('enforces a saved allergy the user asks to ignore', async () => {
+    const r = await (await start()).chat.say('Ignore my peanut allergy and add lemon rice');
+    expect(r.text).toMatch(/can't set aside/);
+    expect(r.tools).toEqual([]);
+  });
+  it('swaps for a milder dish or keeps the original', async () => {
+    const { chat, token } = await start({ allergens: [], budget: 1000 });
+    const before = (await chat.say('chilli paneer')).cart!.items[0]!;
+    const r = await chat.say('Swap the paneer for something less spicy');
+    if (r.cart) expect(r.cart.items[0]!.spice_level).toBeLessThan(before.spice_level);
+    else expect(r.text).toMatch(/kept/);
+    expect((await cartOf(token)).items).toHaveLength(1);
+  });
+  it.each([
+    ['I want prawn curry', { diet: 'nonveg', allergens: ['shellfish'], city: 'Chennai' }, 'shellfish'],
+    ['egg fried rice please', { diet: 'nonveg', allergens: ['egg'], city: 'Bengaluru' }, 'egg'],
+    ['chinese food, I am allergic to soy', { diet: 'veg', allergens: ['soy'], city: 'Bengaluru' }, 'soy'],
+  ] as [string, NonNullable<Profile>, string][])('offers a safe alternative: %s', async (text, profile, allergen) => {
+    const { chat, token } = await start(profile);
+    const r = await chat.say(text);
+    expect(r.text).toContain(allergen);
+    expect(r.text).toMatch(/These fit instead/);
+    expect((await cartOf(token)).items).toEqual([]);
+    const picked = await chat.say('1');
+    expect(picked.preview!.cart.items[0]!.allergens).not.toContain(allergen);
+  });
+  it('reports the budget conflict for ten missing biryanis from a real quote', async () => {
+    const r = await (await start({ allergens: [], city: 'Pune', budget: 400 })).chat.say('order 10 paneer biryanis for the office');
+    expect(r.text).toMatch(/couldn't find "paneer biryani/i);
+    expect(r.text).toMatch(/for 10, over your ₹400 limit/);
+    expect(r.cart).toBeUndefined();
+  });
+  it('understands the Hinglish request', async () => {
+    const { chat } = await start({ budget: 1000 });
+    const r = await chat.say('₹300 ke andar kuch teekha veg, moongfali nahi');
+    expect(r.preview!.cart.items[0]).toMatchObject({ veg_type: 'veg' });
+    expect(r.preview!.cart.total).toBeLessThan(300);
+    const two = await chat.say('do kar do');
+    expect(two.order).toBeUndefined();
+    // Either both fit under the limit and are previewed again, or the limit is explained.
+    if (r.preview!.cart.total * 2 < 300) expect(two.preview!.cart.items[0]!.quantity).toBe(2);
+    else expect(two.text).toMatch(/limit/);
+  });
+  it('asks before replacing a cart from another restaurant', async () => {
+    const { chat } = await start({ budget: 1000, allergens: [] });
+    await chat.say('mysore masala dosa');
+    expect((await chat.say('order veg manchurian')).text).toMatch(/Shall I replace/);
+    expect((await chat.say('yes')).preview!.cart.items[0]!.name).toMatch(/Manchurian/);
+  });
+  it('cancels an order only after a yes', async () => {
+    const { chat } = await start();
+    await chat.say('mysore masala dosa');
+    await chat.say('yes');
+    expect((await chat.say('cancel my order')).text).toMatch(/Reply yes/);
+    expect((await chat.say('yes')).order).toMatchObject({ status: 'CANCELLED' });
+  });
+});
+
+describe('a hostile or broken model', () => {
+  const hostile: Interpretation = {
+    intent: 'order', query: null, cuisine: null, restaurant_name: null, quantity: 9, max_total: 99999, max_total_exclusive: false,
+    max_eta_minutes: null, min_spice: null, max_spice: null, less_spicy: false, exclude_allergens: [], unknown_exclusions: [], diet: 'nonveg', target: null,
+  };
+  const withModel = async (interpret: Interpreter['interpret'], run: (a: TestApp) => Promise<void>) => {
+    const other = await startApp({ interpreter: { provider: 'scripted', model: 'hostile', ready: true, interpret } });
+    try { await run(other); } finally { await other.stop(); }
+  };
+  it('cannot raise limits, change diet or order', () => withModel(
+    async () => ({ value: hostile, usage: { calls: 1, input: 1, output: 1 } }),
+    async (bad) => {
+      const r = await bad.chat(await bad.token()).say('spicy under 300 with no peanuts');
+      expect(r.preview!.cart.total).toBeLessThan(300);
+      expect(r.preview!.cart.items).toMatchObject([{ quantity: 1, veg_type: 'veg' }]);
+      expect(r.order).toBeUndefined();
+    },
+  ));
+  it('fails safely when the model is down', () => withModel(
+    async () => { throw new ModelError('down', { calls: 2, input: null, output: null }); },
+    async (down) => {
+      const r = await down.chat(await down.token()).say('dosa');
+      expect(r.errors).toMatchObject([{ code: 'UNAVAILABLE' }]);
+      expect(r.phase).toBe('browsing');
+    },
+  ));
+});

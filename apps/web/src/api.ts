@@ -1,0 +1,76 @@
+import type { Cart, CartInput, ChatEvent, ChatRequest, DisplayedPreview, Order, Profile, ProfilePatch, Signup } from '@twiggy/contracts';
+
+export class ApiError extends Error {
+  constructor(readonly code: string, message: string, readonly status: number) { super(message); }
+}
+export interface Meta {
+  city_centres: Record<string, { lat: number; lng: number }>;
+  model: { provider: string; name: string; ready: boolean };
+}
+export interface History { conversation_id: string | null; turns: { turn_id: string; text: string; events: ChatEvent[] }[]; preview: DisplayedPreview | null }
+interface Session { profile: Profile; csrf_token: string }
+
+let csrf = '';
+
+async function send(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      method,
+      credentials: 'same-origin',
+      headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(csrf ? { 'X-CSRF-Token': csrf } : {}) },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      ...(signal ? { signal } : {}),
+    });
+  } catch {
+    throw new ApiError('OFFLINE', 'Could not reach Twiggy. Check your connection and try again.', 0);
+  }
+  if (res.ok) return res;
+  const error = ((await res.json().catch(() => null)) as { error?: { code: string; message: string } } | null)?.error;
+  throw new ApiError(error?.code ?? 'UNAVAILABLE', error?.message ?? 'Twiggy is not responding. Try again shortly.', res.status);
+}
+const json = async <T>(method: string, path: string, body?: unknown) => (await (await send(method, path, body)).json()) as T;
+const session = async (p: Promise<Session>) => {
+  const s = await p;
+  csrf = s.csrf_token;
+  return s.profile;
+};
+
+export const api = {
+  meta: () => json<Meta>('GET', '/api/meta'),
+  profile: () => session(json<Session>('GET', '/api/profile')),
+  login: (email: string, password: string) => session(json<Session>('POST', '/api/auth/login', { email, password })),
+  signup: (body: Signup) => session(json<Session>('POST', '/api/auth/signup', body)),
+  logout: async () => { await send('POST', '/api/auth/logout', {}); csrf = ''; },
+  saveProfile: async (patch: ProfilePatch) => (await json<{ profile: Profile }>('PATCH', '/api/profile', patch)).profile,
+  cart: () => json<Cart>('GET', '/api/cart'),
+  editCart: (input: CartInput) => json<Cart>('POST', '/api/cart/items', input),
+  clearCart: () => json<Cart>('DELETE', '/api/cart'),
+  order: (id: string) => json<Order>('GET', `/api/orders/${id}`),
+  cancelOrder: (id: string) => json<Order>('POST', `/api/orders/${id}/cancel`, {}),
+  history: () => json<History>('GET', '/api/chat/latest'),
+
+  async chat(body: ChatRequest, onEvent: (e: ChatEvent) => void): Promise<void> {
+    const res = await send('POST', '/api/chat', body);
+    const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = '';
+    let finished = false;
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += value;
+        const blocks = buffer.split('\n\n');
+        buffer = blocks.pop()!;
+        for (const block of blocks) {
+          const line = block.split('\n').find((l) => l.startsWith('data: '));
+          if (!line) continue;
+          const event = JSON.parse(line.slice(6)) as ChatEvent;
+          if (event.type === 'done') finished = true;
+          onEvent(event);
+        }
+      }
+    } catch { /* handled below */ }
+    if (!finished) throw new ApiError('OFFLINE', 'The connection dropped before Genie finished.', 0);
+  },
+};

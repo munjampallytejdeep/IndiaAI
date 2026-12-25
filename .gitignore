@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+data/
+twiggy_genie_v1/
+.pgdata/
+twiggy_genie_v1/
+packages/db/src/generated/
+test-results/
+playwright-report/
+evals/private/
+*.log
+*.dump
+*.tsbuildinfo

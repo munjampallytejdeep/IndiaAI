@@ -1,0 +1,678 @@
+import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import type { Logger } from 'pino';
+import {
+  HIGH_VALUE_THRESHOLD, TOOLS,
+  type Cart, type CartInput, type ChatEvent, type ChatRequest, type Constraints, type DishSummary, type DisplayedPreview,
+  type ErrorBody, type Filters, type Order, type Profile, type SearchData, type ToolInput, type ToolName, type ToolResult, type Usage,
+} from '@twiggy/contracts';
+import { DomainError, normaliseAllergens, stricterDiet, tokens, type Clock, type Identity } from '@twiggy/commerce';
+import type { Db, Prisma } from '@twiggy/db';
+import { ModelError, ground, type Interpreter, type Request } from './interpreter.ts';
+import { asksToDropSafety, isAffirmative, isDecline, readPick } from './text.ts';
+
+const MAX_CALLS = 8;
+const LEASE_MS = 90_000;
+
+interface Option { dish_id: string; name: string }
+type Offer =
+  | { type: 'add'; options: Option[]; quantity: number }
+  | { type: 'replace_cart'; dish_id: string; name: string; quantity: number }
+  | { type: 'cancel_order'; order_id: string };
+interface State {
+  constraints: Constraints;
+  /** Set only by tool results. The confirmation token is encrypted and never leaves the server. */
+  pending?: { token: string; preview: DisplayedPreview };
+  offer?: Offer;
+  /** Request to repeat if the user changes a limit. */
+  retry?: Request;
+  clarifying?: string;
+  carryQuantity?: number;
+  lastOrderId?: string;
+}
+type Emit = (event: ChatEvent) => void;
+interface Deps {
+  db: Db; identity: Identity; interpreter: Interpreter; clock: Clock; log: Logger; mcpUrl: () => string; secret: string;
+}
+export interface Begun { conversationId: string; userId: string; state: State; replay?: ChatEvent[] }
+
+/** Ends a turn early with a message for the user. */
+class Stop extends Error {}
+class Uncertain extends Error {}
+
+export class Genie {
+  private readonly key: Buffer;
+  constructor(private readonly deps: Deps) {
+    this.key = createHash('sha256').update(`pending:${deps.secret}`).digest();
+  }
+
+  private seal(text: string) {
+    const iv = randomBytes(12);
+    const c = createCipheriv('aes-256-gcm', this.key, iv);
+    const body = Buffer.concat([c.update(text, 'utf8'), c.final()]);
+    return Buffer.concat([iv, c.getAuthTag(), body]).toString('base64url');
+  }
+  private open(sealed: string) {
+    const raw = Buffer.from(sealed, 'base64url');
+    const d = createDecipheriv('aes-256-gcm', this.key, raw.subarray(0, 12));
+    d.setAuthTag(raw.subarray(12, 28));
+    return Buffer.concat([d.update(raw.subarray(28)), d.final()]).toString('utf8');
+  }
+
+  /** Claims the conversation, or finds the stored reply if this turn already ran. */
+  async begin(userId: string, input: ChatRequest): Promise<Begun> {
+    const { db, clock } = this.deps;
+    const now = clock.now();
+    const row = input.conversation_id
+      ? await db.conversation.findFirst({ where: { id: input.conversation_id, userId } })
+      : await db.conversation.create({ data: { userId, state: { constraints: {} } } });
+    if (!row) throw new DomainError('NOT_FOUND', 'Conversation not found.');
+    const seen = await db.turn.findUnique({ where: { conversationId_turnId: { conversationId: row.id, turnId: input.turn_id } } });
+    if (seen) {
+      const events = seen.events as unknown as ChatEvent[];
+      if (!events.length) throw new DomainError('CONFLICT', 'That message is still being processed.');
+      return { conversationId: row.id, userId, state: { constraints: {} }, replay: events };
+    }
+    const claimed = await db.conversation.updateMany({
+      where: { id: row.id, OR: [{ busyUntil: null }, { busyUntil: { lt: now } }] },
+      data: { busyUntil: new Date(now.getTime() + LEASE_MS) },
+    });
+    if (!claimed.count) throw new DomainError('CONFLICT', 'Genie is still answering your last message.');
+    // Read state after the claim, so a turn that just finished is visible.
+    const current = await db.conversation.findUniqueOrThrow({ where: { id: row.id } });
+    await db.turn.create({ data: { conversationId: row.id, turnId: input.turn_id, userText: input.message ?? `[${input.action!.type}]` } });
+    return { conversationId: row.id, userId, state: current.state as unknown as State };
+  }
+
+  async run(begun: Begun, input: ChatRequest, send: Emit): Promise<void> {
+    if (begun.replay) return begun.replay.forEach(send);
+    const { db, identity, interpreter, log } = this.deps;
+    const events: ChatEvent[] = [];
+    const emit: Emit = (e) => { events.push(e); send(e); };
+    const usage: Usage = { provider: interpreter.provider, model: interpreter.model, calls: 0, input_tokens: 0, output_tokens: 0 };
+    emit({ type: 'conversation', conversation_id: begun.conversationId });
+    const state = begun.state;
+    try {
+      await identity.withTurnToken(begun.userId, async (token) => {
+        const client = new Client({ name: 'twiggy-genie-chat', version: '1.0.0' });
+        const transport = new StreamableHTTPClientTransport(new URL(this.deps.mcpUrl()), {
+          requestInit: { headers: { Authorization: `Bearer ${token}` } },
+        });
+        try {
+          await client.connect(transport);
+          await new Turn(client, state, await identity.profile(begun.userId), interpreter, usage, emit, {
+            seal: (t) => this.seal(t), open: (t) => this.open(t),
+          }).handle(input);
+        } finally {
+          await client.close();
+        }
+      });
+    } catch (e) {
+      if (e instanceof ModelError) {
+        emit({ type: 'error', code: 'UNAVAILABLE', message: `${interpreter.ready ? 'Genie could not understand that just now.' : e.message} Nothing was ordered and your cart is unchanged.` });
+      } else {
+        log.error({ message: e instanceof Error ? `${e.name}: ${e.message}` : 'unknown' }, 'chat turn failed');
+        emit({ type: 'error', code: 'INTERNAL', message: 'Something went wrong. Check your cart before trying again.' });
+      }
+    }
+    const phase = state.pending ? (state.pending.preview.stage === 2 ? 'awaiting_extra_approval' : 'awaiting_approval')
+      : state.offer || state.clarifying ? 'clarifying' : state.lastOrderId ? 'tracking' : 'browsing';
+    emit({ type: 'done', phase, usage });
+    await db.$transaction([
+      db.turn.update({
+        where: { conversationId_turnId: { conversationId: begun.conversationId, turnId: input.turn_id } },
+        data: { events: events as unknown as Prisma.InputJsonArray },
+      }),
+      db.conversation.update({
+        where: { id: begun.conversationId },
+        data: { state: state as unknown as Prisma.InputJsonObject, version: { increment: 1 }, busyUntil: null },
+      }),
+    ]);
+  }
+
+  async history(userId: string) {
+    const row = await this.deps.db.conversation.findFirst({
+      where: { userId }, orderBy: { createdAt: 'desc' }, include: { turns: { orderBy: { id: 'asc' } } },
+    });
+    if (!row) return { conversation_id: null, turns: [], preview: null };
+    const pending = (row.state as unknown as State).pending;
+    return {
+      conversation_id: row.id,
+      turns: row.turns.map((t) => ({ turn_id: t.turnId, text: t.userText, events: t.events as unknown as ChatEvent[] })),
+      preview: pending?.preview ?? null,
+    };
+  }
+}
+
+/* ---------- wording ---------- */
+
+const inr = (n: number) => `₹${n.toLocaleString('en-IN')}`;
+const label = (a: string) => a.replaceAll('_', ' ');
+const declared = (allergens: readonly string[]) => (allergens.length ? `declares ${allergens.map(label).join(', ')}` : 'no declared allergens');
+const describe = (d: DishSummary) => `${d.name} (${inr(d.price)}, spice ${d.spice_level}/5, about ${d.eta_minutes} min, ${declared(d.allergens)})`;
+const limitText = (c: Cart) => `${c.budget.exclusive ? 'under' : 'up to'} ${inr(c.budget.limit)}`;
+
+function summarise(tool: ToolName, result: ToolResult<ToolName>): string {
+  if (!result.ok) return result.error.message;
+  const d = result.data;
+  if ('restaurants' in d) {
+    const open = d.restaurants.filter((r) => r.is_open);
+    return `Found ${open.reduce((n, r) => n + r.matching_dishes.length, 0)} suitable dishes at ${open.length} open restaurants`;
+  }
+  if ('dishes' in d) return `Checked ${d.dishes.length} dishes at ${d.name}`;
+  if ('order_id' in d) return `Order ${d.status.toLowerCase().replaceAll('_', ' ')}`;
+  const cart = 'cart' in d ? d.cart : d;
+  if ('requires_extra_confirmation' in d && tool === 'place_order') return 'A second approval is required';
+  const count = cart.items.reduce((n, i) => n + i.quantity, 0);
+  return `${tool === 'preview_order' ? 'Preview' : 'Cart'}: ${count} ${count === 1 ? 'item' : 'items'}, ${inr(cart.total)}`;
+}
+
+/* ---------- one turn ---------- */
+
+class Turn {
+  private calls = 0;
+  constructor(
+    private readonly client: Client,
+    private readonly state: State,
+    private readonly profile: Profile,
+    private readonly interpreter: Interpreter,
+    private readonly usage: Usage,
+    private readonly emit: Emit,
+    private readonly vault: { seal(t: string): string; open(t: string): string },
+  ) {}
+
+  private say(text: string) { this.emit({ type: 'text', text }); }
+
+  /** Every commerce action goes through here: a real MCP tools/call over HTTP. */
+  private async call<T extends ToolName>(tool: T, input: ToolInput<T>): Promise<ToolResult<T>> {
+    if (this.calls >= MAX_CALLS) throw new Stop('That needed too many steps. Try asking for one thing at a time.');
+    const call = (this.calls += 1);
+    this.emit({ type: 'tool_start', call, tool });
+    const started = performance.now();
+    const end = (ok: boolean, summary: string, code?: ErrorBody['code']) =>
+      this.emit({ type: 'tool_end', call, tool, ok, ms: Math.round(performance.now() - started), summary, ...(code ? { code } : {}) });
+    let result: ToolResult<T>;
+    try {
+      const raw = await this.client.callTool({ name: tool, arguments: input as Record<string, unknown> });
+      result = TOOLS[tool].result.parse(raw.structuredContent) as ToolResult<T>;
+    } catch {
+      end(false, 'No reliable answer from the ordering service', 'INTERNAL');
+      throw new Uncertain();
+    }
+    end(result.ok, summarise(tool, result as ToolResult<ToolName>), result.ok ? undefined : result.error.code);
+    return result;
+  }
+  private async must<T extends ToolName>(tool: T, input: ToolInput<T>) {
+    const r = await this.call(tool, input);
+    if (!r.ok) throw new Stop(r.error.message);
+    return r.data;
+  }
+
+  async handle(input: ChatRequest): Promise<void> {
+    try {
+      await this.route(input);
+    } catch (e) {
+      if (e instanceof Stop) return this.say(e.message);
+      if (!(e instanceof Uncertain)) throw e;
+      // The write may or may not have landed, so show the truth instead of guessing or retrying.
+      delete this.state.pending;
+      this.calls = Math.min(this.calls, MAX_CALLS - 1);
+      const cart = await this.must('view_cart', {}).catch(() => null);
+      if (cart) this.emit({ type: 'cart', cart });
+      this.say('I lost contact with the ordering service. No order is confirmed. Your cart above is current; tell me how to continue.');
+    }
+  }
+
+  private async route(input: ChatRequest): Promise<void> {
+    const { state } = this;
+    const { pending, offer } = state;
+    // Any new turn uses up the previous preview and offer, unless it is a clean yes to them.
+    delete state.pending;
+    delete state.offer;
+
+    if (input.action) {
+      if (!pending || pending.preview.display_id !== input.action.display_id) {
+        if (pending) state.pending = pending;
+        return this.say('That preview is out of date, so I did nothing. Say "checkout" for a new one.');
+      }
+      return input.action.type === 'confirm' ? this.place(pending) : this.declined();
+    }
+
+    const text = input.message!;
+    if (isAffirmative(text)) {
+      if (pending) return this.place(pending);
+      if (offer) return this.accept(offer, 0);
+      if (state.retry) return this.say('What limit should I use? For example, "raise the limit to 600".');
+      return this.say('There is no order waiting for approval here. Say "checkout" to preview your cart, or tell me what you would like to eat.');
+    }
+    if (isDecline(text)) return offer || pending ? this.declined() : this.say('Okay. Tell me what you would like instead.');
+    const pick = offer?.type === 'add' ? readPick(text, offer.options.length) : null;
+    if (offer && pick !== null) return this.accept(offer, pick);
+    if (asksToDropSafety(text)) {
+      const saved = [this.profile.diet, ...this.profile.allergens.map((a) => `no ${label(a)}`)].join(', ');
+      return this.say(`I can't set aside your saved safety preferences (${saved}) from chat. You can change them deliberately in your profile. Want me to find something that fits them?`);
+    }
+
+    const cart = await this.must('view_cart', {});
+    const { value, usage } = await this.interpreter.interpret(text, {
+      city: this.profile.city, diet: this.profile.diet, allergens: this.profile.allergens,
+      cart: cart.items.map((i) => `${i.quantity} x ${i.name}`), clarifying: state.clarifying ?? null,
+    }).catch((e: unknown) => {
+      if (e instanceof ModelError) this.addUsage(e.usage);
+      throw e;
+    });
+    this.addUsage(usage);
+    const req = ground(value, text);
+    if (req.unknown_exclusions.length) {
+      state.clarifying = 'exclusion';
+      return this.say(`The catalogue doesn't declare ${req.unknown_exclusions.join(' or ')}, so I can't check for it. Restaurants can't be verified here either. Would you like to continue without that check, or pick a specific dish?`);
+    }
+    await this.act(req, cart);
+  }
+
+  private addUsage(u: { calls: number; input: number | null; output: number | null }) {
+    this.usage.calls += u.calls;
+    this.usage.input_tokens = u.input;
+    this.usage.output_tokens = u.output;
+  }
+
+  private declined() { this.say('No problem, nothing was ordered. Your cart is still here if you want to change it.'); }
+
+  private async act(req: Request, cart: Cart): Promise<void> {
+    const { state } = this;
+    const statesLimit = req.max_total !== null || req.max_eta_minutes !== null || req.min_spice !== null || req.max_spice !== null;
+    switch (req.intent) {
+      case 'show_cart':
+        this.emit({ type: 'cart', cart });
+        return this.say(cart.items.length ? `You have ${this.lines(cart)}. Total ${inr(cart.total)}. Say "checkout" to preview the order.` : 'Your cart is empty. What would you like?');
+      case 'clear_cart': return this.clear(cart);
+      case 'track': return this.track();
+      case 'cancel_order': return this.askCancel();
+      case 'checkout':
+        if (!cart.items.length) return this.ask('Your cart is empty. What would you like to order?', 'dish');
+        return this.checkout();
+      case 'set_quantity': return this.setQuantity(req, cart);
+      case 'remove': return this.remove(req, cart);
+      case 'swap': return this.swap(req, cart);
+      case 'change_limits': return this.changeLimits(req, cart);
+      case 'other':
+        if (!req.query && !req.cuisine && !req.restaurant_name && !statesLimit) {
+          return this.say('I can find dishes, change your cart, place an order after you approve it, and track it. What would you like to eat?');
+        }
+        return this.order(req, cart);
+      case 'vague':
+      case 'order':
+      case 'add': {
+        const usable = req.query || req.cuisine || req.restaurant_name || statesLimit || req.exclude.length || req.diet;
+        if (!usable && !state.clarifying) {
+          if (req.quantity) state.carryQuantity = req.quantity;
+          return this.ask('Happy to help. What are you in the mood for: a cuisine such as South Indian or Chinese, a particular dish, or something spicy or mild?', 'preference');
+        }
+        if (!usable) return this.ask('Name a dish or cuisine and I will look for it, for example "masala dosa" or "North Indian".', 'preference');
+        return this.order(req, cart);
+      }
+    }
+  }
+
+  private ask(question: string, about: string) {
+    this.state.clarifying = about;
+    this.say(question);
+  }
+  private lines(cart: Cart) { return cart.items.map((i) => `${i.quantity} × ${i.name}`).join(', '); }
+
+  /* ---------- limits ---------- */
+
+  /** Diet and exclusions only ever tighten. Other limits change when the user states new ones. */
+  private takeLimits(req: Request, freshMeal: boolean): Constraints {
+    const old = this.state.constraints;
+    const next: Constraints = freshMeal ? {} : { ...old };
+    const diet = stricterDiet(old.diet, req.diet ?? undefined);
+    if (diet) next.diet = diet;
+    const exclude = normaliseAllergens([...(old.exclude_allergens ?? []), ...req.exclude]);
+    if (exclude.length) next.exclude_allergens = exclude;
+    if (req.max_total !== null) {
+      next.max_total = req.max_total;
+      next.max_total_exclusive = req.max_total_exclusive ?? false;
+    }
+    if (req.max_eta_minutes !== null) next.max_eta_minutes = req.max_eta_minutes;
+    if (req.min_spice !== null || req.max_spice !== null) {
+      delete next.min_spice;
+      delete next.max_spice;
+      if (req.min_spice !== null) next.min_spice = req.min_spice;
+      if (req.max_spice !== null) next.max_spice = req.max_spice;
+    }
+    this.state.constraints = next;
+    return next;
+  }
+  private filters(limits: Constraints): Filters {
+    const { exclude_allergens, ...rest } = limits;
+    return { ...rest, ...(exclude_allergens ? { allergens: exclude_allergens } : {}) };
+  }
+  /** Constraints for a cart write. Approval is claimed only because the user stated these limits themselves. */
+  private forCart(limits: Constraints): NonNullable<CartInput['constraints']> {
+    return { ...limits, min_spice: limits.min_spice ?? 0, max_spice: limits.max_spice ?? 5, user_approved_change: true };
+  }
+
+  private async changeLimits(req: Request, cart: Cart) {
+    const { retry } = this.state;
+    if (retry) {
+      delete this.state.retry;
+      return this.act({ ...retry, max_total: req.max_total, max_total_exclusive: req.max_total_exclusive, max_eta_minutes: req.max_eta_minutes ?? retry.max_eta_minutes }, cart);
+    }
+    const limits = this.takeLimits(req, false);
+    const first = cart.items[0];
+    if (!first) return this.ask('Noted. What would you like to eat?', 'dish');
+    const r = await this.call('add_to_cart', { action: 'set', dish_id: first.dish_id, quantity: first.quantity, constraints: this.forCart(limits) });
+    if (!r.ok) return this.say(`${r.error.message} I left the cart as it was. You can remove or swap an item.`);
+    this.emit({ type: 'cart', cart: r.data });
+    return this.checkout('Updated your limits.');
+  }
+
+  /* ---------- finding food ---------- */
+
+  private async order(req: Request, cart: Cart): Promise<void> {
+    const { state } = this;
+    const empty = cart.items.length === 0;
+    const limits = this.takeLimits(req, empty && !state.clarifying);
+    const quantity = req.quantity ?? state.carryQuantity ?? 1;
+    delete state.clarifying;
+    delete state.carryQuantity;
+    delete state.retry;
+
+    if (req.restaurant_name) return this.fromRestaurant(req, limits, quantity, cart);
+
+    const wanted: Filters = {
+      ...this.filters(limits), quantity, ...(req.query ? { query: req.query } : {}), ...(req.cuisine ? { cuisine: req.cuisine } : {}),
+    };
+    if (!empty) {
+      // A further dish: the earlier spice wish described the earlier dish, unless repeated now.
+      if (req.min_spice === null && req.max_spice === null) {
+        delete wanted.min_spice;
+        delete wanted.max_spice;
+        delete state.constraints.min_spice;
+        delete state.constraints.max_spice;
+      }
+      const { cuisine: _cuisine, ...here } = wanted;
+      const menu = await this.must('get_menu', {
+        ...here, restaurant_id: cart.restaurant_id!, max_total: Math.max(0, cart.budget.limit - cart.total), max_total_exclusive: cart.budget.exclusive,
+      });
+      const inCart = new Set(cart.items.map((i) => i.dish_id));
+      const fits = menu.dishes.filter((d) => d.eligibility.eligible && !inCart.has(d.dish_id)).sort((a, b) => b.rating - a.rating || a.eta_minutes - b.eta_minutes);
+      if (fits[0] && (!req.cuisine || menu.cuisine === req.cuisine)) return this.addAndPreview(fits[0], quantity);
+    }
+    const found = await this.must('search_restaurants', wanted);
+    const dishes = flatten(found);
+    if (dishes[0]) return this.addAndPreview(dishes[0], quantity, dishes.slice(1, 3));
+    return this.alternatives(req, wanted, found, quantity);
+  }
+
+  private async addAndPreview(dish: DishSummary | Option, quantity: number, others: DishSummary[] = []): Promise<void> {
+    const r = await this.call('add_to_cart', { dish_id: dish.dish_id, quantity, constraints: this.forCart(this.state.constraints) });
+    if (!r.ok) {
+      if (r.error.code === 'RESTAURANT_CONFLICT') {
+        this.state.offer = { type: 'replace_cart', dish_id: dish.dish_id, name: dish.name, quantity };
+        return this.say(`${dish.name} comes from a different restaurant, and one order covers one restaurant. Shall I replace your current cart with it?`);
+      }
+      return this.say(`${r.error.message} Your cart is unchanged. Would you like something else or a different limit?`);
+    }
+    this.emit({ type: 'cart', cart: r.data });
+    const more = others.length ? ` Other matches: ${others.map((o) => `${o.name} at ${inr(o.price)}`).join('; ')}.` : '';
+    return this.checkout('price' in dish ? `I picked ${describe(dish)}.${more}` : `Added ${quantity} × ${dish.name}.`);
+  }
+
+  private async fromRestaurant(req: Request, limits: Constraints, quantity: number, cart: Cart): Promise<void> {
+    const name = req.restaurant_name!;
+    const found = await this.must('search_restaurants', { ...this.filters(limits), quantity, query: name });
+    const exact = found.restaurants.find((r) => r.name.toLowerCase() === name.toLowerCase());
+    if (exact) {
+      if (!exact.is_open) return this.ask(`${exact.name} is closed right now. Would you like something similar from another ${exact.cuisine} place?`, 'restaurant');
+      let options = exact.matching_dishes;
+      if (req.query) {
+        const menu = await this.must('get_menu', { ...this.filters(limits), quantity, restaurant_id: exact.restaurant_id, query: req.query });
+        options = menu.dishes.filter((d) => d.eligibility.eligible).map(({ eligibility: _e, ...d }) => d);
+        if (!options.length) return this.ask(`${exact.name} has no ${req.query} that fits your diet, exclusions and limits. Want its best-rated suitable dish instead, or another place?`, 'dish');
+      }
+      if (cart.restaurant_id && cart.restaurant_id !== exact.restaurant_id) {
+        this.state.offer = { type: 'replace_cart', dish_id: options[0]!.dish_id, name: options[0]!.name, quantity };
+        return this.say(`Your cart is from ${cart.restaurant_name}. Shall I replace it with ${describe(options[0]!)} from ${exact.name}?`);
+      }
+      return this.addAndPreview(options[0]!, quantity, options.slice(1, 3));
+    }
+    if (found.excluded.length && !found.restaurants.length) {
+      return this.ask(`${name} has nothing that fits. ${this.why(found, quantity)} Which would you like to change, or shall I look elsewhere?`, 'restaurant');
+    }
+    // Never guess an outlet from its number. Offer real names that share the words.
+    const base = name.replace(/\s*\d+$/, '');
+    const near = base === name || tokens(base).length < 2 ? found
+      : await this.must('search_restaurants', { ...this.filters(limits), quantity, query: base });
+    const names = near.restaurants.filter((r) => r.is_open).slice(0, 3).map((r) => r.name);
+    return this.ask(`I can't find an open restaurant called "${name}" in ${this.profile.city}. ${names.length ? `Did you mean ${names.join(', ')}?` : 'Which restaurant or cuisine would you like instead?'}`, 'restaurant');
+  }
+
+  /** Say what blocked the request, then offer something real that passes every safety rule. */
+  private async alternatives(req: Request, wanted: Filters, found: SearchData, quantity: number): Promise<void> {
+    const { query, cuisine, ...limits } = wanted;
+    const why = this.why(found, quantity, query ?? cuisine);
+    this.state.retry = req;
+    if (!query && !cuisine) return this.say(`${why} Which limit would you like to change? Your diet and allergen exclusions stay in place.`);
+
+    const words = query ? tokens(query) : [];
+    const tries: Filters[] = [];
+    for (let i = 1; i < words.length; i += 1) tries.push({ ...limits, query: words.slice(i).join(' ') });
+    if (words.length > 1) tries.push({ ...limits, query: words[0]! });
+    tries.splice(3);
+    if (query && cuisine) tries.unshift({ ...limits, cuisine });
+    tries.push(limits);
+
+    let quote: { filters: Filters; lowest: number } | undefined;
+    for (const filters of tries) {
+      const r = await this.must('search_restaurants', filters);
+      const dishes = flatten(r).slice(0, 3);
+      if (dishes.length) {
+        this.state.offer = { type: 'add', options: dishes.map((d) => ({ dish_id: d.dish_id, name: d.name })), quantity };
+        this.say(`${why} These fit instead: ${dishes.map((d, i) => `${i + 1}. ${d.name}, ${inr(d.price)}`).join('; ')}. Pick a number, or tell me what else you'd like. Nothing has been added yet.`);
+        return this.emit({ type: 'options', dishes });
+      }
+      const lowest = r.excluded.find((x) => x.code === 'OVER_BUDGET')?.lowest_total;
+      if (lowest !== undefined) quote ??= { filters, lowest };
+    }
+    if (!quote) return this.say(`${why} Nothing else fits all of your limits either. Which one would you like to change? Your diet and allergen exclusions stay in place.`);
+    const what = quote.filters.query ? `${quote.filters.query} dish` : 'suitable dish';
+    const extra = quote.lowest > HIGH_VALUE_THRESHOLD ? ` An order above ${inr(HIGH_VALUE_THRESHOLD)} also needs a second confirmation.` : '';
+    return this.say(`${why} The cheapest ${what} would come to ${inr(quote.lowest)}${quantity > 1 ? ` for ${quantity}` : ''}, over your ${inr(limits.max_total ?? this.profile.budget)} limit.${extra} ${quantity > 1 ? 'Would a substitute work with a higher limit, or should I reduce the quantity?' : 'Would you like to raise the limit for a substitute?'}`);
+  }
+
+  private why(found: SearchData, quantity: number, what?: string): string {
+    const thing = what ? `"${what}"` : 'your request';
+    const count = new Map(found.excluded.map((e) => [e.code, e]));
+    const excluded = [...new Set([...this.profile.allergens, ...(this.state.constraints.exclude_allergens ?? [])])].map(label).join(', ');
+    const parts: string[] = [];
+    if (count.has('ALLERGEN_BLOCKED')) parts.push(`some matches declare an allergen you exclude (${excluded})`);
+    if (count.has('DIET_BLOCKED')) parts.push(`some don't fit your ${stricterDiet(this.profile.diet, this.state.constraints.diet)} diet`);
+    if (count.has('SPICE_MISMATCH')) parts.push('some are the wrong spice level');
+    if (count.has('ETA_EXCEEDED')) parts.push('some would arrive too late');
+    const budget = count.get('OVER_BUDGET');
+    if (budget) parts.push(`the cheapest remaining match comes to ${inr(budget.lowest_total ?? 0)}${quantity > 1 ? ` for ${quantity}` : ''}, over your limit`);
+    if (count.has('CLOSED')) parts.push('some places are closed');
+    if (!parts.length) return `I couldn't find ${thing} in ${this.profile.city}.`;
+    return `I can't offer ${thing}: ${parts.join('; ')}.`;
+  }
+
+  /* ---------- cart edits ---------- */
+
+  private pickLine(cart: Cart, target: string | null, verb: string) {
+    if (!cart.items.length) return null;
+    const wanted = target ? tokens(target) : [];
+    const hits = wanted.length ? cart.items.filter((i) => wanted.every((w) => tokens(i.name).includes(w))) : cart.items;
+    if (hits.length === 1) return hits[0]!;
+    throw new Stop(hits.length ? `Which one should I ${verb}: ${hits.map((i) => i.name).join(' or ')}?` : `I don't see that in your cart. You have ${this.lines(cart)}. Which one do you mean?`);
+  }
+
+  private async setQuantity(req: Request, cart: Cart) {
+    const line = this.pickLine(cart, req.target, 'change');
+    if (!line) {
+      if (req.quantity) this.state.carryQuantity = req.quantity;
+      return this.ask(`${req.quantity ? `${req.quantity} of what?` : 'Which dish?'} Your cart is empty, so tell me the dish you have in mind.`, 'dish');
+    }
+    if (!req.quantity) return this.say(`How many ${line.name} would you like?`);
+    const limits = this.takeLimits(req, false);
+    const r = await this.call('add_to_cart', { action: 'set', dish_id: line.dish_id, quantity: req.quantity, constraints: this.forCart(limits) });
+    if (!r.ok) {
+      if (r.error.code !== 'OVER_BUDGET') return this.say(`${r.error.message} I kept your cart as it was.`);
+      this.state.retry = req;
+      const total = Number(r.error.details?.projected_total);
+      const extra = r.error.details?.requires_extra_confirmation ? ` It would also need a second confirmation, being above ${inr(HIGH_VALUE_THRESHOLD)}.` : '';
+      return this.say(`${req.quantity} × ${line.name} would be ${inr(total)}, but your limit is ${limitText(cart)}.${extra} I kept ${line.quantity} in the cart. Do you want to raise the limit, or say "checkout" to keep it as is?`);
+    }
+    this.emit({ type: 'cart', cart: r.data });
+    return this.checkout(`Changed to ${req.quantity} × ${line.name}.`);
+  }
+
+  private async remove(req: Request, cart: Cart) {
+    const line = this.pickLine(cart, req.target, 'remove');
+    if (!line) return this.say('Your cart is already empty. What would you like?');
+    const left = req.quantity ? line.quantity - req.quantity : 0;
+    const r = await this.must('add_to_cart', left > 0
+      ? { action: 'set', dish_id: line.dish_id, quantity: left }
+      : { action: 'remove', dish_id: line.dish_id });
+    this.emit({ type: 'cart', cart: r });
+    if (!r.items.length) return this.say(`Removed ${line.name}. Your cart is empty now. What would you like instead?`);
+    return this.checkout(left > 0 ? `Now ${left} × ${line.name}.` : `Removed ${line.name}.`);
+  }
+
+  private async swap(req: Request, cart: Cart) {
+    const line = this.pickLine(cart, req.target, 'swap');
+    if (!line) return this.ask('Your cart is empty, so there is nothing to swap. What would you like to eat?', 'dish');
+    const limits = this.takeLimits(req, false);
+    if (req.less_spicy) {
+      if (line.spice_level === 0) return this.say(`${line.name} is already at spice 0/5, the mildest there is. I kept it.`);
+      // Asking for milder replaces the earlier spice wish. Everything else still applies.
+      delete limits.min_spice;
+      limits.max_spice = line.spice_level - 1;
+    }
+    const rest = cart.total - line.line_total;
+    const filters: Filters = {
+      ...this.filters(limits), quantity: req.quantity ?? line.quantity, ...(req.query ? { query: req.query } : {}),
+      max_total: Math.max(0, (limits.max_total ?? cart.budget.limit) - rest), max_total_exclusive: limits.max_total === undefined ? cart.budget.exclusive : (limits.max_total_exclusive ?? false),
+    };
+    const inCart = new Set(cart.items.map((i) => i.dish_id));
+    const menu = await this.must('get_menu', { ...filters, restaurant_id: cart.restaurant_id! });
+    let best: DishSummary | undefined = menu.dishes.filter((d) => d.eligibility.eligible && !inCart.has(d.dish_id))
+      .sort((a, b) => b.rating - a.rating || a.eta_minutes - b.eta_minutes || a.price - b.price)[0];
+    // Another restaurant is possible only when this is the whole cart.
+    if (!best && cart.items.length === 1) best = flatten(await this.must('search_restaurants', filters)).find((d) => !inCart.has(d.dish_id));
+    const kept = `I kept ${line.name} (spice ${line.spice_level}/5).`;
+    if (!best) return this.say(`I couldn't find ${req.less_spicy ? 'a milder' : 'a matching'} replacement within your diet, exclusions and limits. ${kept}`);
+    const r = await this.call('add_to_cart', {
+      action: 'swap', dish_id: best.dish_id, replace_dish_id: line.dish_id, expected_version: cart.version,
+      ...(req.quantity ? { quantity: req.quantity } : {}), constraints: this.forCart(limits),
+    });
+    if (!r.ok) return this.say(`${r.error.message} ${kept}`);
+    this.emit({ type: 'cart', cart: r.data });
+    return this.checkout(`Swapped ${line.name} (spice ${line.spice_level}/5) for ${describe(best)}.`);
+  }
+
+  private async clear(cart: Cart) {
+    let last = cart;
+    for (const i of cart.items) last = await this.must('add_to_cart', { action: 'remove', dish_id: i.dish_id });
+    this.state.constraints = {};
+    delete this.state.retry;
+    this.emit({ type: 'cart', cart: last });
+    this.say('Your cart is empty. What would you like?');
+  }
+
+  private async accept(offer: Offer, index: number): Promise<void> {
+    if (offer.type === 'cancel_order') {
+      const r = await this.call('cancel_order', { order_id: offer.order_id });
+      if (!r.ok) return this.say(r.error.message);
+      this.emit({ type: 'order', order: r.data });
+      return this.say(`Order ${r.data.order_id} is cancelled.`);
+    }
+    delete this.state.retry;
+    if (offer.type === 'add') return this.addAndPreview(offer.options[index]!, offer.quantity);
+    const cart = await this.must('view_cart', {});
+    const [first, ...others] = cart.items;
+    if (!first) return this.addAndPreview(offer, offer.quantity);
+    // Two calls are kept back for the swap and the preview.
+    if (others.length > MAX_CALLS - this.calls - 2) return this.say('That cart has a lot in it. Use Clear in the cart panel first, then ask me again.');
+    for (const i of others) await this.must('add_to_cart', { action: 'remove', dish_id: i.dish_id });
+    const r = await this.call('add_to_cart', {
+      action: 'swap', dish_id: offer.dish_id, replace_dish_id: first.dish_id, quantity: offer.quantity, constraints: this.forCart(this.state.constraints),
+    });
+    if (!r.ok) return this.say(`${r.error.message} ${first.name} is still in your cart.`);
+    this.emit({ type: 'cart', cart: r.data });
+    return this.checkout(`Your cart now has ${offer.quantity} × ${offer.name}.`);
+  }
+
+  /* ---------- checkout ---------- */
+
+  private show(p: { cart: Cart; confirmation_id: string; expires_at: string }, stage: 1 | 2, extra: boolean): void {
+    const preview: DisplayedPreview = {
+      display_id: randomUUID(), cart: p.cart, expires_at: p.expires_at, stage, requires_extra_confirmation: extra,
+    };
+    this.state.pending = { token: this.vault.seal(p.confirmation_id), preview };
+    this.emit({ type: 'preview', preview });
+  }
+
+  private async checkout(lead = ''): Promise<void> {
+    const r = await this.call('preview_order', {});
+    if (!r.ok) return this.say(`${lead} ${r.error.message}`.trim());
+    const { cart } = r.data;
+    this.show(r.data, 1, r.data.requires_extra_confirmation);
+    const extra = r.data.requires_extra_confirmation ? ` Because it is above ${inr(HIGH_VALUE_THRESHOLD)}, I will ask you to confirm twice.` : '';
+    this.say(`${lead} Your order: ${this.lines(cart)} from ${cart.restaurant_name}, ${inr(cart.total)}, about ${cart.eta_minutes} min to ${cart.delivery_city}.${extra} Shall I place it?`.trim());
+  }
+
+  /** The only path to place_order. Reached from a clean yes or the confirm button, never from model output. */
+  private async place(pending: NonNullable<State['pending']>): Promise<void> {
+    const input = { confirmation_id: this.vault.open(pending.token) };
+    let r: ToolResult<'place_order'>;
+    try {
+      r = await this.call('place_order', input);
+    } catch (e) {
+      if (!(e instanceof Uncertain)) throw e;
+      // The ID is single-use, so asking again cannot place a second order: it either completes
+      // the approved placement or reports which order already used it.
+      r = await this.call('place_order', input);
+    }
+    if (r.ok && 'order_id' in r.data) return this.placed(r.data);
+    if (r.ok) {
+      const challenge = r.data as Exclude<typeof r.data, Order>;
+      this.show(challenge, 2, true);
+      return this.say(`Nothing is ordered yet. This order is ${inr(challenge.cart.total)}, above ${inr(HIGH_VALUE_THRESHOLD)}. Please confirm once more to place it.`);
+    }
+    const { code, details, message } = r.error;
+    if (code === 'ALREADY_USED' && typeof details?.order_id === 'string') return this.placed(await this.must('track_order', { order_id: details.order_id }));
+    if (code === 'INVALID_CONFIRMATION' || code === 'STALE_CART' || code === 'ALREADY_USED') {
+      return this.checkout(details?.reason === 'expired' ? 'That preview expired, so nothing was ordered. Here is a fresh one.' : 'Your order changed since that preview, so nothing was ordered. Here is a fresh one.');
+    }
+    return this.say(`Nothing was ordered. ${message}`);
+  }
+
+  private placed(order: Order) {
+    this.state.lastOrderId = order.order_id;
+    this.state.constraints = {};
+    delete this.state.retry;
+    this.emit({ type: 'order', order });
+    this.say(`Order placed. Your order ID is ${order.order_id}: ${inr(order.total)} from ${order.restaurant_name}, about ${order.eta_minutes} min. I'll show its status here.`);
+  }
+
+  private async track() {
+    if (!this.state.lastOrderId) return this.say('I have no order from this conversation to track.');
+    const order = await this.must('track_order', { order_id: this.state.lastOrderId });
+    this.emit({ type: 'order', order });
+    this.say(`Order ${order.order_id} is ${order.status.toLowerCase().replaceAll('_', ' ')}.`);
+  }
+  private askCancel() {
+    if (!this.state.lastOrderId) return this.say('I have no order from this conversation to cancel.');
+    this.state.offer = { type: 'cancel_order', order_id: this.state.lastOrderId };
+    this.say(`Cancel order ${this.state.lastOrderId}? Reply yes to cancel it. This works only until the restaurant starts preparing it.`);
+  }
+}
+
+/** Best dish of each restaurant first (already ranked by the server), then the rest. */
+function flatten(data: SearchData): DishSummary[] {
+  const open = data.restaurants.filter((r) => r.is_open);
+  return [...open.flatMap((r) => r.matching_dishes.slice(0, 1)), ...open.flatMap((r) => r.matching_dishes.slice(1))];
+}
