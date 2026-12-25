@@ -36,7 +36,7 @@ PowerShell users can run `Copy-Item .env.example .env`. The development UI runs 
 | Setting | Local value or purpose |
 | --- | --- |
 | DATABASE_URL, TEST_DATABASE_URL | Separate PostgreSQL URLs for app and tests |
-| PORT, APP_ORIGIN | 3000 and http://localhost:5173. APP_ORIGIN accepts a comma-separated list |
+| PORT, APP_ORIGIN | 3000, and the browser origins to accept: http://localhost:5173 for `npm run dev`, http://localhost:3000 for `npm start` |
 | MCP_ALLOWED_ORIGINS | Extra browser origins that may call /mcp |
 | MCP_URL | http://localhost:3000/mcp for the server-side Genie client |
 | APP_SECRET | Protects CSRF tokens and pending approvals |
@@ -97,10 +97,12 @@ Local results, 25 December 2026, Windows 11, Node 26.10, PostgreSQL 18.4:
 | Check | Result |
 | --- | --- |
 | Types and lint | Clean |
-| Unit and integration tests | 147 of 147 passed, on real PostgreSQL and HTTP |
+| Unit and integration tests | 150 of 150 passed, on real PostgreSQL and HTTP |
 | Browser tests, including a server restart mid-order | 7 of 7 passed |
 | SDK client journey, `test:mcp` | 7 of 7 passed |
 | MCP Inspector 2.13.0 (CLI mode) | 8 tools, 8 input and 8 output schemas; D0010 `ALLERGEN_BLOCKED`, D0002 `DIET_BLOCKED`, D0001 ₹343 |
+| Gemini adapter | Request and response handling tested against a stubbed network only |
+| Clean checkout, following this README | Passed, using `npm run db:local` |
 | Docker image, CI workflow, Node 22 | Written, **not run**: no Docker or Node 22 on the build machine |
 
 ### Evaluation
@@ -110,10 +112,10 @@ Local results, 25 December 2026, Windows 11, Node 26.10, PostgreSQL 18.4:
 | Tasks passed / attempted | Pending | 39 / 40 (97.5%) |
 | Violating tasks | Pending | 0 |
 | Mean MCP calls per task, including errors | Pending | 3.73 |
-| Mean and p95 latency per task | Pending | See the report. Local, without model time |
+| Mean and p95 latency per task | Pending | 140 ms and 325 ms, local, without model time |
 | Model cost | Pending | None, no model is called |
 
-The scripted column is **not an AI result**. It is a set of rules written with the 40 intents in view, so it shows that the pipeline, safety rules and grader work, not how well a language model understands people. Raw reports are in [evals/reports](evals/reports).
+The scripted column is **not an AI result**. It is a set of rules written with the 40 intents in view, so it shows that the pipeline, safety rules and grader work, not how well a language model understands people. [Summary](evals/reports/2026-12-25T07-31-33-319Z-scripted.summary.json) and [redacted cases](evals/reports/2026-12-25T07-31-33-319Z-scripted.jsonl), run on commit `d941c33`.
 
 - The grader reads the source files and does its own arithmetic. It shares no rule code with the app.
 - For 16 of the 40 intents no dish in the source data meets the literal request (for example, Delhi has no Chicken Biryani). Those pass only if Genie says so, keeps every constraint and offers help. Substitutes are never approved automatically.

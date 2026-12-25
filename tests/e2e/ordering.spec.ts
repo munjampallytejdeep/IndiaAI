@@ -48,6 +48,32 @@ test('orders through the README conversation and shows live status', async ({ pa
   await expect(page.getByRole('region', { name: 'Order status' }).locator('[aria-current=step]')).toContainText('Accepted');
 });
 
+test('order history survives a server restart without duplicates', async ({ page }) => {
+  const port = 3101;
+  const origin = `http://localhost:${port}`;
+  const boot = async (): Promise<ChildProcess> => {
+    const child = spawn(process.execPath, ['apps/server/dist/index.js'], { env: { ...process.env, ...serverEnv(port) }, stdio: 'ignore' });
+    await expect.poll(() => fetch(`${origin}/readyz`).then((r) => r.status, () => 0), { timeout: 15_000 }).toBe(200);
+    return child;
+  };
+  let server = await boot();
+  try {
+    await signup(page, { origin });
+    await say(page, 'mysore masala dosa');
+    await page.getByRole('button', { name: 'Confirm order' }).click();
+    const order = page.getByRole('region', { name: 'Order status' });
+    await expect(order.locator('[aria-current=step]')).toContainText('Placed');
+    server.kill();
+    await expect(order.getByText('Reconnecting to live status…')).toBeVisible();
+    await page.waitForTimeout(16_000); // The ACCEPTED step falls due while nothing is running.
+    server = await boot();
+    await expect(order.locator('[aria-current=step]')).toContainText('Accepted', { timeout: 15_000 });
+    await expect(order.locator('.reached')).toHaveCount(2);
+  } finally {
+    server.kill();
+  }
+});
+
 test('slow history never replaces a conversation in progress', async ({ page }) => {
   await page.route('**/api/chat/latest', async (route) => {
     const response = await route.fetch();
@@ -106,30 +132,4 @@ test('says so when offline and recovers', async ({ page, context }) => {
   await context.setOffline(false);
   await say(page, 'something nice');
   await expect(chat(page).getByText(/What are you in the mood for/)).toBeVisible();
-});
-
-test('order history survives a server restart without duplicates', async ({ page }) => {
-  const port = 3101;
-  const origin = `http://localhost:${port}`;
-  const boot = async (): Promise<ChildProcess> => {
-    const child = spawn(process.execPath, ['apps/server/dist/index.js'], { env: { ...process.env, ...serverEnv(port) }, stdio: 'ignore' });
-    await expect.poll(() => fetch(`${origin}/readyz`).then((r) => r.status, () => 0), { timeout: 15_000 }).toBe(200);
-    return child;
-  };
-  let server = await boot();
-  try {
-    await signup(page, { origin });
-    await say(page, 'mysore masala dosa');
-    await page.getByRole('button', { name: 'Confirm order' }).click();
-    const order = page.getByRole('region', { name: 'Order status' });
-    await expect(order.locator('[aria-current=step]')).toContainText('Placed');
-    server.kill();
-    await expect(order.getByText('Reconnecting to live status…')).toBeVisible();
-    await page.waitForTimeout(16_000); // The ACCEPTED step falls due while nothing is running.
-    server = await boot();
-    await expect(order.locator('[aria-current=step]')).toContainText('Accepted', { timeout: 15_000 });
-    await expect(order.locator('.reached')).toHaveCount(2);
-  } finally {
-    server.kill();
-  }
 });
