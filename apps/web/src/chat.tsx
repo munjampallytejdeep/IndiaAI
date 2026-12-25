@@ -3,6 +3,7 @@ import type { Cart, ChatEvent, ChatRequest, DisplayedPreview, Order } from '@twi
 import { ApiError, api } from './api.ts';
 import { DishFacts, Items, OrderCard, inr } from './cart.tsx';
 import type { Activity } from './guide.tsx';
+import { allergenLabel } from './profile.tsx';
 import { canListen, type useVoice } from './voice.ts';
 
 interface TurnView { turn_id: string; text: string; events: ChatEvent[]; failed?: { message: string; request: ChatRequest } }
@@ -49,6 +50,7 @@ function PreviewCard({ preview, current, cart, busy, onAnswer, onRefresh, onStal
   const changed = cart !== null && cart.version !== preview.cart.version;
   const usable = current && left > 0 && !changed;
   const { cart: c } = preview;
+  const declared = [...new Set(c.items.flatMap((i) => i.allergens))];
   const stale = current && !usable;
   useEffect(() => { if (stale) onStale(); }, [stale, onStale]);
   return (
@@ -61,6 +63,8 @@ function PreviewCard({ preview, current, cart, busy, onAnswer, onRefresh, onStal
       )}
       <div className="decide">
         <div className="line grand"><strong>Total</strong><strong>{inr(c.total)}</strong></div>
+        {/* Beside the button, so a long bill cannot scroll it out of sight. */}
+        <p className="hint" data-testid="declared">{declared.length ? `Declares ${declared.map(allergenLabel).join(', ')}.` : 'No declared allergens.'} Cross-contact is possible.</p>
         {usable && (
           <div className="row">
             <button className="primary" disabled={busy} onClick={() => onAnswer('confirm')}>{preview.stage === 2 ? `Yes, place order for ${inr(c.total)}` : 'Confirm order'}</button>
@@ -69,7 +73,7 @@ function PreviewCard({ preview, current, cart, busy, onAnswer, onRefresh, onStal
           </div>
         )}
       </div>
-      {usable && <p className="hint">{left <= 60 ? `This bill expires in ${left} sec. ` : ''}Allergens are as the restaurant declares them. Cross-contact is possible.</p>}
+      {usable && left <= 60 && <p className="hint">This bill expires in {left} sec.</p>}
       {current && !usable && (
         <>
           <p className="notice">{changed ? 'Your cart changed after this preview.' : 'This preview expired.'} Nothing was ordered.</p>

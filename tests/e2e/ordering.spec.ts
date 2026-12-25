@@ -150,8 +150,11 @@ test('starts a new cart for another restaurant only when asked', async ({ page }
   await expect(page.locator('.menu footer')).toContainText('1 item, ₹272');
   await page.getByRole('button', { name: 'Clear cart and add this' }).click();
   await expect(page.locator('.dishes .qty')).toHaveCount(1);
+  const facts = (await page.locator('.dishes .facts').first().textContent())!;
   await page.getByRole('button', { name: 'Close' }).click();
   await expect(page.getByRole('complementary', { name: 'Cart' }).locator('.items strong')).toHaveText([dish]);
+  await page.getByRole('complementary', { name: 'Cart' }).getByRole('button', { name: 'Review order' }).click();
+  await expect(page.getByTestId('declared').last()).toContainText(/(Declares .*|No declared allergens)$/.exec(facts)![0]);
 });
 
 test('the scene, chat and cart line up', async ({ page }) => {

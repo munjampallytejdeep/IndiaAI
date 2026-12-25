@@ -67,7 +67,7 @@ export function TripPanel({ order, tracking }: { order: Order; tracking: Trackin
       <dl>
         <div className="big"><dt>{timing[0]}</dt><dd>{timing[1]}</dd></div>
         <div><dt>Demo rider</dt><dd>{route ? `${(route.distance_km * (1 - p)).toFixed(1)} km away` : '…'}</dd></div>
-        <div className="trip-id"><dt>Order</dt><dd><code title={order.order_id}>{shortId(order.order_id)}</code> <button className="link" onClick={() => { void navigator.clipboard?.writeText(order.order_id).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); }).catch(() => {}); }}>{copied ? 'Copied' : 'Copy ID'}</button></dd></div>
+        <div className="trip-id"><dt>Order</dt><dd><code title={order.order_id}>{shortId(order.order_id)}</code> <button className="link" onClick={() => { void navigator.clipboard?.writeText(order.order_id).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); }).catch(() => {}); }}>{copied ? 'Copied' : 'Copy'}</button></dd></div>
       </dl>
       {order.status !== 'CANCELLED' && (
         <ol className="stops">

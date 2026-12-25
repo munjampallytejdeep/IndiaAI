@@ -16,6 +16,10 @@ Genie searches open restaurants in the delivery city, adds the best match and sh
 
 Two cost ₹544. The cart stays at one and Genie explains the ₹300 limit. "Raise the limit to 900" changes it and shows a fresh preview. A later "yes" approves only the order on screen. The order ID and live status follow.
 
+> Masala dosa and 2 idli.
+
+One message can name up to three dishes. They come from one restaurant, because one order covers one restaurant. **Browse menu** adds any number of dishes by hand, under the same rules. If a dish passes the budget, the app says so and offers to raise the limit for that meal. The tool calls behind each reply are hidden by default: open **Change** and tick *Show the steps Genie took*.
+
 ## Run locally
 
 You need Node.js 22.18+ and npm. For the database use either Docker with Compose, or the bundled PostgreSQL if you cannot run Docker. A Gemini API key is needed only for live chat; commerce, MCP and all automated tests run without one.
@@ -97,8 +101,8 @@ Local results, 25 December 2026, Windows 11, Node 26.10, PostgreSQL 18.4:
 | Check | Result |
 | --- | --- |
 | Types and lint | Clean |
-| Unit and integration tests | 151 of 151 passed, on real PostgreSQL and HTTP |
-| Browser tests, including a server restart mid-order, a slow city list, map tracking, the guide, voice input and no-3D fallback | 12 of 12 passed |
+| Unit and integration tests | 156 of 156 passed, on real PostgreSQL and HTTP |
+| Browser tests, including a server restart mid-order, a slow city list, a cart with several dishes, layout alignment, map tracking, the guide, voice input and no-3D fallback | 15 of 15 passed |
 | SDK client journey, `test:mcp` | 7 of 7 passed |
 | MCP Inspector 2.13.0 (CLI mode) | 8 tools, 8 input and 8 output schemas; D0010 `ALLERGEN_BLOCKED`, D0002 `DIET_BLOCKED`, D0001 ₹343 |
 | Gemini adapter | Request and response handling tested against a stubbed network only |
@@ -112,10 +116,10 @@ Local results, 25 December 2026, Windows 11, Node 26.10, PostgreSQL 18.4:
 | Tasks passed / attempted | Pending | 39 / 40 (97.5%) |
 | Violating tasks | Pending | 0 |
 | Mean MCP calls per task, including errors | Pending | 3.73 |
-| Mean and p95 latency per task | Pending | 140 ms and 325 ms, local, without model time |
+| Mean and p95 latency per task | Pending | 141 ms and 267 ms, local, without model time |
 | Model cost | Pending | None, no model is called |
 
-The scripted column is **not an AI result**. It is a set of rules written with the 40 intents in view, so it shows that the pipeline, safety rules and grader work, not how well a language model understands people. [Summary](evals/reports/2026-12-25T07-31-33-319Z-scripted.summary.json) and [redacted cases](evals/reports/2026-12-25T07-31-33-319Z-scripted.jsonl), run on commit `d941c33`.
+The scripted column is **not an AI result**. It is a set of rules written with the 40 intents in view, so it shows that the pipeline, safety rules and grader work, not how well a language model understands people. [Summary](evals/reports/2026-12-25T15-41-50-293Z-scripted.summary.json) and [redacted cases](evals/reports/2026-12-25T15-41-50-293Z-scripted.jsonl), run on commit `2d10278`.
 
 - The grader reads the source files and does its own arithmetic. It shares no rule code with the app.
 - For 16 of the 40 intents no dish in the source data meets the literal request (for example, Delhi has no Chicken Biryani). Those pass only if Genie says so, keeps every constraint and offers help. Substitutes are never approved automatically.
