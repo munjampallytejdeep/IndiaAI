@@ -17,6 +17,8 @@ export interface Trip {
   /** 0 at the restaurant, 1 at the door, on the order clock. */
   progress: () => number;
 }
+/** The part of the page not covered by panels, in CSS pixels. */
+export interface Area { x: number; y: number; w: number; h: number }
 export type View = 'route' | 'rider' | 'free';
 
 const G = 2.4; // Street spacing.
@@ -48,31 +50,39 @@ const streets = () => paint(512, 512, (c) => {
   }
 }, { repeat: [N * 2 + 1, N * 2 + 1] });
 
-const facade = () => paint(512, 512, (c) => {
+/** Painted twice with the same random numbers: walls, then only the light from lit windows. */
+const facade = (glow: boolean) => paint(512, 512, (c) => {
   const r = random('facade');
-  c.fillStyle = '#ffffff';
+  c.fillStyle = glow ? '#000000' : '#ffffff';
   c.fillRect(0, 0, 512, 512);
   for (let y = 0; y < 4; y += 1) for (let x = 0; x < 4; x += 1) {
     const [a, b] = [x * 128, y * 128];
+    const lit = r() > 0.52;
+    if (glow) {
+      if (lit) { c.fillStyle = r() > 0.25 ? '#ffb14a' : '#ffe2a6'; c.fillRect(a + 32, b + 26, 30, 66); c.fillRect(a + 66, b + 26, 30, 66); } else r();
+      for (let k = 0; k < 5; k += 1) r();
+      continue;
+    }
+    r();
     c.fillStyle = 'rgba(0,0,0,.16)';
     c.fillRect(a, b + 121, 128, 7);
     c.fillStyle = '#e9e2d4';
     c.fillRect(a + 26, b + 20, 76, 78);
     const pane = c.createLinearGradient(a, b + 24, a + 60, b + 94);
-    const lit = r() > 0.74;
     pane.addColorStop(0, lit ? '#ffdf94' : '#6f8fa3');
     pane.addColorStop(1, lit ? '#e8a94a' : '#22343f');
     c.fillStyle = pane;
     c.fillRect(a + 32, b + 26, 64, 66);
     c.fillStyle = '#e9e2d4';
     c.fillRect(a + 62, b + 26, 4, 66);
-    if (r() > 0.55) {
-      c.fillStyle = ['rgba(176,60,50,.75)', 'rgba(40,110,110,.75)', 'rgba(214,150,40,.75)'][Math.floor(r() * 3)]!;
-      c.fillRect(a + 32, b + 26, 14 + r() * 14, 66);
+    const [curtain, tint, wide, sill, cooler] = [r(), r(), r(), r(), r()];
+    if (curtain > 0.55 && !lit) {
+      c.fillStyle = ['rgba(176,60,50,.75)', 'rgba(40,110,110,.75)', 'rgba(214,150,40,.75)'][Math.floor(tint * 3)]!;
+      c.fillRect(a + 32, b + 26, 14 + wide * 14, 66);
     }
-    c.fillStyle = r() > 0.6 ? '#5b5148' : 'rgba(0,0,0,.22)';
+    c.fillStyle = sill > 0.6 ? '#5b5148' : 'rgba(0,0,0,.22)';
     c.fillRect(a + 18, b + 100, 92, 6);
-    if (r() > 0.72) { c.fillStyle = '#f2f2ee'; c.fillRect(a + 100, b + 60, 24, 20); c.fillStyle = '#77807f'; c.fillRect(a + 104, b + 64, 12, 12); }
+    if (cooler > 0.72) { c.fillStyle = '#f2f2ee'; c.fillRect(a + 100, b + 60, 24, 20); c.fillStyle = '#77807f'; c.fillRect(a + 104, b + 64, 12, 12); }
   }
 });
 const board = (text: string) => paint(512, 96, (c) => {
@@ -215,11 +225,12 @@ const WALLS = ['#f3e3c3', '#eebf9a', '#cfe0d4', '#bcd3df', '#f7f2e8', '#dfa184',
 
 export function createCity(first: Trip, host: HTMLElement, canvas: HTMLCanvasElement, environment: THREE.Texture, onView: (v: View) => void) {
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#c9dfe0');
-  scene.fog = new THREE.Fog('#c9dfe0', 19, 36);
+  scene.background = new THREE.Color('#101c56');
+  const fog = new THREE.Fog('#101c56', 17, 34);
+  scene.fog = fog;
   scene.environment = environment;
-  scene.environmentIntensity = 0.45;
-  const sun = new THREE.DirectionalLight('#ffe9c4', 3.1);
+  scene.environmentIntensity = 0.16;
+  const sun = new THREE.DirectionalLight('#a9bcff', 1.7);
   sun.position.set(-11, 17, 9);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
@@ -229,7 +240,7 @@ export function createCity(first: Trip, host: HTMLElement, canvas: HTMLCanvasEle
   // Buildings do not move, so one shadow pass is enough.
   sun.shadow.autoUpdate = false;
   sun.shadow.needsUpdate = true;
-  scene.add(sun, new THREE.HemisphereLight('#dff1ff', '#b79f7c', 0.75));
+  scene.add(sun, new THREE.HemisphereLight('#6f8cff', '#4a2f55', 1.0));
 
   const { cells, heading } = plan(first);
   const route = path(cells);
@@ -271,7 +282,14 @@ export function createCity(first: Trip, host: HTMLElement, canvas: HTMLCanvasEle
   const ponds = blocks.filter((b, i) => b.park && i % 3 === 0);
   if (ponds.length) scene.add(copies(ponds.length, new THREE.CylinderGeometry(0.46, 0.46, 0.012, 40), mat('#4d9fb8', 0.08, 0.2), (o, i) => { o.position.set(ponds[i]!.x, 0.054, ponds[i]!.z); o.scale.z = 0.7; }));
 
-  const front = facade();
+  const front = facade(false);
+  const lights = facade(true);
+  // Street lamps: a bulb and a pool of light at every block corner.
+  const corners = blocks.flatMap((b) => [[b.x - 0.82, b.z + 0.82], [b.x + 0.82, b.z - 0.82]] as const);
+  const pools = copies(corners.length, new THREE.PlaneGeometry(1.5, 1.5).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: puff(), color: '#ff9f3a', transparent: true, opacity: 0.42, depthWrite: false, blending: THREE.AdditiveBlending }), (o, i) => { o.position.set(corners[i]![0], 0.056, corners[i]![1]); });
+  pools.castShadow = false;
+  pools.receiveShadow = false;
+  scene.add(pools, copies(corners.length, new THREE.SphereGeometry(0.026, 8, 6), new THREE.MeshBasicMaterial({ color: '#ffe3a8' }), (o, i) => { o.position.set(corners[i]![0], 0.42, corners[i]![1]); }), copies(corners.length, new THREE.CylinderGeometry(0.008, 0.012, 0.38, 6), mat('#2a3050', 0.6), (o, i) => { o.position.set(corners[i]![0], 0.23, corners[i]![1]); }));
   const floor = 0.2;
   for (const floors of [2, 3, 5, 9]) {
     const list = houses.filter((h) => h.floors === floors);
@@ -279,7 +297,7 @@ export function createCity(first: Trip, host: HTMLElement, canvas: HTMLCanvasEle
     const box = new THREE.BoxGeometry(0.76, floors * floor, 0.76);
     const uv = box.attributes.uv as THREE.BufferAttribute;
     for (let i = 0; i < uv.count; i += 1) uv.setXY(i, uv.getX(i) * 0.75, (uv.getY(i) * floors) / 4);
-    const wall = mat('#ffffff', 0.85, 0, { map: front });
+    const wall = mat('#ffffff', 0.85, 0, { map: front, emissive: '#ffffff', emissiveMap: lights, emissiveIntensity: 0.95 });
     const roof = mat('#d8d0c2', 0.95);
     scene.add(copies(list.length, box, [wall, wall, roof, roof, wall, wall], (o, i) => {
       o.position.set(list[i]!.x, 0.05 + (floors * floor) / 2, list[i]!.z);
@@ -308,7 +326,7 @@ export function createCity(first: Trip, host: HTMLElement, canvas: HTMLCanvasEle
 
   /* route, landmarks, rider */
   scene.add(ribbon(route.line, 0.13, 0.012, new THREE.MeshBasicMaterial({ color: '#ffffff' })), ribbon(route.line, 0.095, 0.018, new THREE.MeshBasicMaterial({ color: '#ffb300' })));
-  const done = ribbon(route.line, 0.095, 0.024, new THREE.MeshBasicMaterial({ color: '#c2185b' }));
+  const done = ribbon(route.line, 0.095, 0.024, new THREE.MeshBasicMaterial({ color: '#ff2f78' }));
   scene.add(done);
   // Look so that the trip runs left to right and slightly away from the viewer.
   const forward = v3(heading.z, 0, -heading.x).multiplyScalar(Math.cos(0.42)).addScaledVector(heading, Math.sin(0.42)).normalize();
@@ -326,9 +344,12 @@ export function createCity(first: Trip, host: HTMLElement, canvas: HTMLCanvasEle
   const scooter = rider();
   scooter.root.scale.setScalar(1.25);
   const shadow = mesh(new THREE.PlaneGeometry(0.75, 0.42).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: puff(), color: '#000000', transparent: true, opacity: 0.5, depthWrite: false }), 0, 0.028);
-  const pulse = mesh(new THREE.RingGeometry(0.3, 0.36, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#c2185b', transparent: true, depthWrite: false }), 0, 0.03);
+  const pulse = mesh(new THREE.RingGeometry(0.3, 0.36, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ff2f78', transparent: true, depthWrite: false }), 0, 0.03);
   for (const m of [shadow, pulse]) { m.castShadow = false; m.receiveShadow = false; }
-  scooter.root.add(shadow);
+  const beam = mesh(new THREE.PlaneGeometry(1.1, 0.6).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: puff(), color: '#ffe9b0', transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending }), 0.62, 0.034);
+  beam.castShadow = false;
+  beam.receiveShadow = false;
+  scooter.root.add(shadow, beam);
   scene.add(kitchen, house, smoke.root, scooter.root, pulse);
 
   /* traffic on streets the route does not use */
@@ -394,7 +415,7 @@ export function createCity(first: Trip, host: HTMLElement, canvas: HTMLCanvasEle
     const { point, dir } = route.at(t);
     return { spot: point.add(v3(dir.z, 0, -dir.x).multiplyScalar(0.12)), dir };
   };
-  const draw = (time: number, dt: number, still: boolean, width: number, height: number) => {
+  const draw = (time: number, dt: number, still: boolean, area: Area, width: number, height: number) => {
     const ease = still || dt === 0 ? 1 : 1 - Math.exp(-dt * 3);
     const before = shown;
     const goal = trip.progress();
@@ -413,12 +434,12 @@ export function createCity(first: Trip, host: HTMLElement, canvas: HTMLCanvasEle
     smoke.move(time, trip.status === 'PREPARING' ? 1 : trip.status === 'ACCEPTED' ? 0.35 : 0);
     drive(time);
 
-    camera.aspect = width / height;
-    camera.updateProjectionMatrix();
+    // Frame the free area of the page; the picture continues behind the panels.
+    camera.setViewOffset(area.w, area.h, -area.x, -area.y, width, height);
     if (view !== 'free') {
       const slope = view === 'rider' ? 0.7 : 0.98;
       const reach = view === 'rider' ? 6.4 : Math.min(25, Math.max((ends * 0.74) / (Math.tan(0.314) * camera.aspect), ends * 0.95 + 1.5));
-      wanted.target.copy(view === 'rider' ? spot : places[0]!.clone().add(places[1]!).multiplyScalar(0.5)).addScaledVector(forward, view === 'rider' ? -0.2 : -0.7);
+      wanted.target.copy(view === 'rider' ? spot : places[0]!.clone().add(places[1]!).multiplyScalar(0.5)).addScaledVector(forward, view === 'rider' ? (area.h < 240 ? 0.9 : -0.2) : -0.7);
       wanted.position.copy(wanted.target).addScaledVector(forward, -Math.cos(slope) * reach * zoom).add(v3(0, Math.sin(slope) * reach * zoom, 0));
       const k = settled ? ease : 1;
       controls.target.lerp(wanted.target, k);
@@ -426,6 +447,9 @@ export function createCity(first: Trip, host: HTMLElement, canvas: HTMLCanvasEle
       camera.lookAt(controls.target);
       settled = true;
     } else controls.update(dt);
+    // Haze belongs to the far streets, also when a narrow screen makes the camera stand further back.
+    fog.near = Math.max(17, camera.position.distanceTo(controls.target) * 1.2);
+    fog.far = fog.near + 17;
     camera.updateMatrixWorld();
 
     pins[2]![1].copy(spot).setY(0.95);
@@ -434,13 +458,13 @@ export function createCity(first: Trip, host: HTMLElement, canvas: HTMLCanvasEle
       const q = at.clone().project(camera);
       const half = el.offsetWidth / 2 + 6;
       // Labels stay readable at the edges instead of being cut off.
-      const x = THREE.MathUtils.clamp((q.x * 0.5 + 0.5) * width, half, Math.max(half, width - half));
-      const y = THREE.MathUtils.clamp((0.5 - q.y * 0.5) * height, 86, height - 6);
+      const x = THREE.MathUtils.clamp((q.x * 0.5 + 0.5) * width, area.x + half, Math.max(area.x + half, area.x + area.w - half));
+      const y = THREE.MathUtils.clamp((0.5 - q.y * 0.5) * height, area.y + 86, area.y + area.h - 6);
       el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
       el.style.visibility = q.z < 1 ? 'visible' : 'hidden';
     }
     const face = camera.getWorldDirection(v3(0, 0, 0));
-    compass.style.transform = `rotate(${Math.atan2(-face.x, -face.z)}rad)`;
+    compass.style.transform = `translate(${area.x + 14}px, ${area.y + 10}px) rotate(${Math.atan2(-face.x, -face.z)}rad)`;
   };
 
   return {

@@ -10,12 +10,13 @@ const TOOL_LABEL: Record<string, string> = {
   search_restaurants: 'Searching restaurants', get_menu: 'Reading the menu', add_to_cart: 'Updating the cart', view_cart: 'Checking the cart',
   preview_order: 'Preparing a preview', place_order: 'Placing the order', track_order: 'Checking the order', cancel_order: 'Cancelling the order',
 };
-const EXAMPLES = [
-  "Order something spicy under ₹300 that arrives in 30 minutes, no peanuts, I'm vegetarian.",
-  'Something mild from a South Indian place',
-  '₹300 ke andar kuch teekha veg, moongfali nahi',
+/** Short label, full request. */
+const CRAVINGS: [string, string][] = [
+  ['Spicy, under ₹300', 'Something spicy under ₹300 that arrives in 30 minutes'],
+  ['Mild South Indian', 'Something mild from a South Indian place'],
+  ['Kuch teekha veg', '₹300 ke andar kuch teekha veg, moongfali nahi'],
+  ['A crisp dosa', 'mysore masala dosa'],
 ];
-
 /** What just happened, for the guide. Based on the events themselves. */
 function outcome(events: ChatEvent[]): Activity {
   const has = (type: ChatEvent['type']) => events.some((e) => e.type === type);
@@ -26,9 +27,9 @@ function outcome(events: ChatEvent[]): Activity {
   return { phase: has('options') ? 'choose' : 'answer' };
 }
 const CHIPS: Partial<Record<Activity['phase'], string[]>> = {
-  approve: ['Make it two', 'Swap it for something less spicy'],
-  tracking: ['Where is my order?', 'I want something else'],
-  answer: ['Something spicy under ₹300', 'North Indian food', 'Show my cart'],
+  approve: ['Make it two', 'Less spicy'],
+  tracking: ['Where is my order?'],
+  answer: ['North Indian food', 'Show my cart'],
 };
 
 function useNow(active: boolean) {
@@ -53,9 +54,9 @@ function PreviewCard({ preview, current, cart, busy, onAnswer, onRefresh, onStal
   const stale = current && !usable;
   useEffect(() => { if (stale) onStale(); }, [stale, onStale]);
   return (
-    <section className={`card preview ${usable ? '' : 'spent'}`} aria-label="Order preview">
+    <section className={`bill preview ${usable ? '' : 'spent'}`} aria-label="Order preview">
       <h3>{preview.stage === 2 ? 'Second confirmation' : 'Check your order'}</h3>
-      <p className="from">{c.restaurant_name}, to {c.delivery_city}, about {c.eta_minutes} min</p>
+      <p className="hint">{c.restaurant_name}, about {c.eta_minutes} min to {c.delivery_city}</p>
       <Items items={c.items} />
       <div className="line grand"><strong>Total</strong><strong>{inr(c.total)}</strong></div>
       {usable && preview.requires_extra_confirmation && (
@@ -67,7 +68,7 @@ function PreviewCard({ preview, current, cart, busy, onAnswer, onRefresh, onStal
             <button className="primary" disabled={busy} onClick={() => onAnswer('confirm')}>{preview.stage === 2 ? `Yes, place order for ${inr(c.total)}` : 'Confirm order'}</button>
             <button className="quiet" disabled={busy} onClick={() => onAnswer('decline')}>Not now</button>
           </div>
-          <p className="hint">Valid for {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}. You can also reply yes, or say what to change.</p>
+          <p className="hint">{left <= 60 ? `This bill expires in ${left} sec. ` : ''}Allergens are as the restaurant declares them. Cross-contact is possible.</p>
         </>
       )}
       {current && !usable && (
@@ -86,7 +87,7 @@ function Trace({ events }: { events: ChatEvent[] }) {
   if (!ends.length && !running) return null;
   return (
     <details className="trace">
-      <summary>{running ? `${TOOL_LABEL[running.tool]}…` : `${ends.length} ${ends.length === 1 ? 'step' : 'steps'}`}</summary>
+      <summary>{running ? `${TOOL_LABEL[running.tool]}…` : 'How I did this'}</summary>
       <ol>{ends.map((e) => <li key={e.call} className={e.ok ? '' : 'failed'}><code>{e.tool}</code> {e.summary} <span className="hint">{e.ms} ms</span></li>)}</ol>
     </details>
   );
@@ -119,7 +120,14 @@ export function Chat({ cart, onCart, busy, setBusy, checkoutRef, activity, onAct
     window.addEventListener('offline', update);
     return () => { window.removeEventListener('online', update); window.removeEventListener('offline', update); };
   }, [onActivity]);
-  useEffect(() => { if (turns.length) end.current?.scrollIntoView({ block: 'end' }); }, [turns]);
+  useEffect(() => {
+    if (!turns.length || !end.current) return;
+    const box = end.current.parentElement!;
+    // A bill taller than the chat is shown from its top, so the dish and total are read before the button.
+    const bill = box.querySelector('article:last-of-type .preview');
+    if (bill && bill.clientHeight > box.clientHeight - 40) bill.scrollIntoView({ block: 'start' });
+    else end.current.scrollIntoView({ block: 'end' });
+  }, [turns]);
 
   const onStale = useCallback(() => onActivity({ phase: 'stale' }), [onActivity]);
   const run = async (request: ChatRequest, text: string) => {
@@ -174,15 +182,13 @@ export function Chat({ cart, onCart, busy, setBusy, checkoutRef, activity, onAct
         {turns.length === 0 && (
           <div className="welcome">
             <h2>What would you like to eat?</h2>
-            <p>Mention a dish, a cuisine, a price or a time limit.</p>
-            <ul>{EXAMPLES.map((x) => <li key={x}><button className="quiet" disabled={busy} onClick={() => say(x)}>{x}</button></li>)}</ul>
+            <ul>{CRAVINGS.map(([label, wish]) => <li key={label}><button disabled={busy} onClick={() => say(wish)}>{label}</button></li>)}</ul>
           </div>
         )}
         {turns.map((t) => (
           <article key={t.turn_id}>
             <p className="mine">{t.text === '[confirm]' ? 'Confirmed the order' : t.text === '[decline]' ? 'Not now' : t.text}</p>
             <div className="genie">
-              <Trace events={t.events} />
               {t.events.map((e, i) => {
                 if (e.type === 'text') return <p key={i} className="said">{e.text}</p>;
                 if (e.type === 'error') return <p key={i} className="error">{e.message}</p>;
@@ -191,10 +197,9 @@ export function Chat({ cart, onCart, busy, setBusy, checkoutRef, activity, onAct
                   return (
                     <ul key={i} className="options">
                       {e.dishes.map((d) => (
-                        <li key={d.dish_id} className="card">
-                          <div className="line"><strong>{d.name}</strong><span>{inr(d.price)}</span></div>
+                        <li key={d.dish_id} className="bill">
+                          <div className="line"><strong>{d.name}</strong><span>{inr(d.price)}, {d.eta_minutes} min</span></div>
                           <DishFacts item={d} />
-                          <p className="facts">About {d.eta_minutes} min</p>
                           {latest && <button className="quiet" disabled={busy} onClick={() => say(String(e.dishes.indexOf(d) + 1))}>Choose<span className="sr"> {d.name}</span></button>}
                         </li>
                       ))}
@@ -210,8 +215,9 @@ export function Chat({ cart, onCart, busy, setBusy, checkoutRef, activity, onAct
                 }
                 return null;
               })}
-              {!t.events.length && !t.failed && <p className="hint">Thinking…</p>}
+              {!t.failed && !t.events.some((e) => e.type === 'done') && <p className="dots" aria-hidden="true"><i /><i /><i /></p>}
               {t.failed && <p className="error">{t.failed.message} <button className="link" disabled={busy} onClick={() => retry(t)}>Try again</button></p>}
+              <Trace events={t.events} />
             </div>
           </article>
         ))}
@@ -231,7 +237,7 @@ export function Chat({ cart, onCart, busy, setBusy, checkoutRef, activity, onAct
         {voice.problem && <p className="notice" role="alert">{voice.problem}</p>}
         <form className="composer" onSubmit={submit}>
           <label className="sr" htmlFor="message">Message to Genie</label>
-          <input id="message" value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={1000} placeholder={voice.listening ? 'Listening…' : 'Ask for food'} autoComplete="off" />
+          <input id="message" value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={1000} placeholder={voice.listening ? 'Listening…' : 'I feel like eating…'} autoComplete="off" />
           {canListen && (
             <button type="button" className="quiet mic" aria-pressed={voice.listening} disabled={busy} onClick={voice.toggleListening} title="Your browser's speech service turns your voice into text">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>

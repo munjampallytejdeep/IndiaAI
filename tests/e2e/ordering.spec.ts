@@ -10,8 +10,10 @@ async function signup(page: Page, options: { budget?: string; origin?: string } 
   await page.getByRole('button', { name: /Create an account/ }).click();
   await page.getByLabel('Email').fill(`${randomUUID()}@example.com`);
   await page.getByLabel(/^Password/).fill('a long test password');
+  await page.getByRole('button', { name: 'Next' }).click();
   await page.getByLabel('Delivery address').fill('1 Test Road, Bengaluru');
-  await page.getByRole('button', { name: 'Use city centre' }).click();
+  await expect(page.getByText(/measured from central Bengaluru/)).toBeVisible();
+  await page.getByRole('button', { name: 'Next' }).click();
   await page.getByLabel('peanut').check();
   if (options.budget) await page.getByLabel(/Usual budget/).fill(options.budget);
   await page.getByRole('button', { name: 'Create account' }).click();
@@ -31,7 +33,7 @@ test('orders through the README conversation and shows live status', async ({ pa
   await say(page, README_REQUEST);
   const preview = page.getByRole('region', { name: 'Order preview' });
   await expect(preview.getByRole('button', { name: 'Confirm order' })).toBeVisible();
-  await expect(page.getByText(/steps$/).first()).toBeVisible();
+  await expect(page.getByText('How I did this').first()).toBeVisible();
 
   await say(page, 'Make it two');
   await expect(chat(page).getByText(/your limit is under ₹300/)).toBeVisible();
@@ -72,6 +74,14 @@ test('order history survives a server restart without duplicates', async ({ page
   } finally {
     server.kill();
   }
+});
+
+test('sign-up waits for a slow city list instead of failing', async ({ page }) => {
+  await page.route('**/api/meta', async (route) => {
+    await new Promise((r) => setTimeout(r, 2500));
+    await route.continue();
+  });
+  await signup(page);
 });
 
 test('slow history never replaces a conversation in progress', async ({ page }) => {
@@ -138,22 +148,15 @@ test('the guide explains each step and never points at a bill that cannot be use
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await signup(page, { budget: '1500' });
   const guide = page.getByRole('region', { name: 'Genie guide' });
-  const step = guide.locator('[aria-current=step]');
-  await expect(guide.locator('canvas')).toBeVisible();
-  await guide.getByRole('button', { name: 'Show me' }).click();
-  await expect(guide.getByText(/in your own words/)).toBeVisible();
-  await guide.getByRole('button', { name: 'Skip' }).click();
-  await expect(guide.getByText(/Tell me what you feel like eating/)).toBeVisible();
+  await expect(page.locator('.world canvas')).toBeVisible();
+  await guide.getByRole('button', { name: 'How it works' }).click();
+  await expect(guide.getByText(/Tell me what you crave/)).toBeVisible();
 
   await say(page, 'mysore masala dosa');
-  await expect(guide.getByText(/press Confirm order/)).toBeVisible();
-  await expect(step).toHaveText('Confirm');
+  await expect(guide.getByText(/Press Confirm order/)).toBeVisible();
   await page.getByRole('complementary').getByRole('button', { name: /One more/ }).click();
   await expect(guide.getByText(/out of date/)).toBeVisible();
-  await expect(guide.getByText(/press Confirm order/)).toHaveCount(0);
-
-  await page.reload();
-  await expect(guide.getByRole('button', { name: 'Show me' })).toHaveCount(0);
+  await expect(guide.getByText(/Press Confirm order/)).toHaveCount(0);
 });
 
 test('speech fills the message box and never sends or approves', async ({ page }) => {
@@ -181,9 +184,9 @@ test('speech fills the message box and never sends or approves', async ({ page }
 test('stays usable when the browser cannot draw 3D', async ({ page }) => {
   await page.addInitScript(() => { HTMLCanvasElement.prototype.getContext = () => null; });
   await signup(page);
-  await expect(page.getByRole('region', { name: 'Genie guide' }).locator('.scene.flat')).toBeAttached();
+  await expect(page.locator('.world.flat')).toBeAttached();
   await say(page, 'mysore masala dosa');
-  await expect(page.getByRole('region', { name: 'Genie guide' }).getByText(/press Confirm order/)).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Genie guide' }).getByText(/Press Confirm order/)).toBeVisible();
 });
 
 test('tracks an order by its ID on the map', async ({ page }) => {

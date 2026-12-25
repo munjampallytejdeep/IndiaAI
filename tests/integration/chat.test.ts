@@ -36,7 +36,10 @@ describe('README conversation', () => {
     expect(await orders(token)).toBe(0);
     const placed = await chat.say('yes');
     expect(placed.order).toMatchObject({ status: 'PLACED' });
-    expect(placed.text).toContain(placed.order!.order_id);
+    // The card and the map show the ID, so the sentence only names the place and the amount.
+    expect(placed.order!.order_id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(placed.text).toContain(placed.order!.restaurant_name);
+    expect(placed.text).toContain(`₹${placed.order!.total}`);
     expect(await orders(token)).toBe(1);
     expect((await chat.say('yes')).order).toBeUndefined();
     expect(await orders(token)).toBe(1);

@@ -98,7 +98,7 @@ Local results, 25 December 2026, Windows 11, Node 26.10, PostgreSQL 18.4:
 | --- | --- |
 | Types and lint | Clean |
 | Unit and integration tests | 151 of 151 passed, on real PostgreSQL and HTTP |
-| Browser tests, including a server restart mid-order, map tracking, the guide, voice input and no-3D fallback | 11 of 11 passed |
+| Browser tests, including a server restart mid-order, a slow city list, map tracking, the guide, voice input and no-3D fallback | 12 of 12 passed |
 | SDK client journey, `test:mcp` | 7 of 7 passed |
 | MCP Inspector 2.13.0 (CLI mode) | 8 tools, 8 input and 8 output schemas; D0010 `ALLERGEN_BLOCKED`, D0002 `DIET_BLOCKED`, D0001 ₹343 |
 | Gemini adapter | Request and response handling tested against a stubbed network only |

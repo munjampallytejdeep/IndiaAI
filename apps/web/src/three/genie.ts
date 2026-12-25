@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GOLD, ball, cloth, copies, glaze, group, lathe, lumps, mat, mesh, steam, taper, v3 } from './kit.ts';
 
-export type Mood = 'idle' | 'thinking' | 'talking' | 'happy' | 'worried' | 'listening';
+export type Mood = 'idle' | 'thinking' | 'talking' | 'happy' | 'worried' | 'listening' | 'shy';
 
 const SKIN = '#b4713f';
 const PINK = '#b3124f';
@@ -19,8 +19,6 @@ export function buildTiffin() {
     mesh(new THREE.CapsuleGeometry(0.028, 0.86, 8, 16), brass, s * 0.625, 0.48), ball(0.05, brass, s * 0.625, 0.95), mesh(new THREE.TorusGeometry(0.05, 0.014, 10, 24), brass, s * 0.625, 0.3, 0.05),
   ]);
   const lid = group(mesh(lathe([[0, 0.13], [0.3, 0.11], [0.52, 0.05], [0.58, 0.03], [0.59, 0]], 80), steel), ball(0.06, brass, 0, 0.18), mesh(new THREE.CylinderGeometry(0.03, 0.05, 0.05, 20), brass, 0, 0.13));
-  lid.position.set(1.06, 0.45, 0);
-  lid.rotation.z = -1.2;
   return { root: group(...tiers, ...bands, ...clamps), lid };
 }
 
@@ -203,7 +201,9 @@ export function buildGenie() {
     if (mood === 'happy') { L.set(-0.62, 1.66 + Math.sin(t * 7) * 0.05, 0.2); R.set(0.62, 1.66 - Math.sin(t * 7) * 0.05, 0.2); open = 0.75; hop = Math.abs(Math.sin(t * 4.5)) * 0.08; brow = 0.03; }
     if (mood === 'worried') { L.set(-0.07, 0.95, 0.44); R.set(0.07, 0.95, 0.44); tilt = -0.08; brow = -0.01; lid = 0.12; }
     if (mood === 'listening') { R.set(0.47, 1.66, 0.12); tilt = -0.17; brow = 0.03; }
-    if (waving) R.set(0.6 + Math.sin(t * 10) * 0.12, 1.68, 0.25);
+    // Hands over the eyes while a password is typed.
+    if (mood === 'shy') { L.set(-0.13, 1.63, 0.45); R.set(0.13, 1.63, 0.45); tilt = 0.06; lid = 1.9; }
+    else if (waving) R.set(0.6 + Math.sin(t * 10) * 0.12, 1.68, 0.25);
     [L, R].forEach((target, i) => arms[i]!.reach(hands[i]!.lerp(target, ease)));
     pose.tilt += (tilt - pose.tilt) * ease;
     pose.open += (open - pose.open) * Math.min(1, ease * 2.5);

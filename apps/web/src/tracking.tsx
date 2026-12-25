@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Order, OrderRoute, OrderStatus } from '@twiggy/contracts';
 import { api } from './api.ts';
 import type { Trip } from './three/stage.ts';
@@ -44,7 +44,7 @@ const wait = (at: string | null, now: number) => {
   return s > 1 ? `in ${s >= 60 ? `${Math.floor(s / 60)} min ` : ''}${s % 60} sec` : 'any moment now';
 };
 
-export function TripPanel({ order, tracking, controls }: { order: Order; tracking: Tracking | null; controls: ReactNode }) {
+export function TripPanel({ order, tracking }: { order: Order; tracking: Tracking | null }) {
   const [now, setNow] = useState(() => Date.now());
   const [copied, setCopied] = useState(false);
   const over = isOver(order.status);
@@ -63,23 +63,20 @@ export function TripPanel({ order, tracking, controls }: { order: Order; trackin
       : order.status === 'OUT_FOR_DELIVERY' ? ['Arrives', wait(route?.arrives_at ?? null, clock)] as const : ['Leaves', wait(route?.departs_at ?? null, clock)] as const;
   return (
     <section className="trip" aria-label="Live tracking">
-      <div className="trip-id">
-        <span>Order <code>{order.order_id}</code></span>
-        <button onClick={() => { void navigator.clipboard?.writeText(order.order_id).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); }).catch(() => {}); }}>{copied ? 'Copied' : 'Copy'}</button>
-        {controls}
-      </div>
       <dl>
-        <div><dt>From</dt><dd>{order.restaurant_name}</dd></div>
-        <div><dt>To</dt><dd>{route ? route.delivery.address : order.delivery_city}</dd></div>
+        <div className="big"><dt>{timing[0]}</dt><dd>{timing[1]}</dd></div>
         <div><dt>Distance left</dt><dd>{route ? `${(route.distance_km * (1 - p)).toFixed(1)} of ${route.distance_km.toFixed(1)} km` : '…'}</dd></div>
-        <div><dt>{timing[0]}</dt><dd>{timing[1]}</dd></div>
-      </dl>
-      {order.status !== 'CANCELLED' && (
+        <div><dt>To</dt><dd>{route ? route.delivery.address : order.delivery_city}</dd></div>
+      </dl>      {order.status !== 'CANCELLED' && (
         <ol className="stops">
           {STOPS.map(([s, text], i) => <li key={s} className={i <= reached ? 'past' : ''} aria-current={i === reached ? 'step' : undefined}>{text}</li>)}
         </ol>
       )}
-      <p className="trip-note">Streets are illustrated and the rider is simulated on the fast demo clock. Distance is in a straight line.</p>
+      <div className="trip-id">
+        <span>Order <code>{order.order_id}</code></span>
+        <button className="link" onClick={() => { void navigator.clipboard?.writeText(order.order_id).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); }).catch(() => {}); }}>{copied ? 'Copied' : 'Copy'}</button>
+        <span className="hint">Illustrated map, simulated rider</span>
+      </div>
     </section>
   );
 }

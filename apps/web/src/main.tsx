@@ -8,12 +8,10 @@ import { AuthPage, DIET_LABEL, ProfileEditor, allergenLabel } from './profile.ts
 import { Guide, type Activity } from './guide.tsx';
 import { canSpeak, useVoice } from './voice.ts';
 import { isOver, useTracking } from './tracking.tsx';
-import '@fontsource/baloo-2/500.css';
-import '@fontsource/baloo-2/700.css';
-import '@fontsource/mukta/400.css';
-import '@fontsource/mukta/600.css';
-import '@fontsource/mukta/700.css';
-import './style.css';
+import { WorldProvider } from './world.tsx';
+import '@fontsource-variable/anek-latin/index.css';
+import '@fontsource/shrikhand/400.css';
+import './theme.css';
 
 function App() {
   const [meta, setMeta] = useState<Meta | null>(null);
@@ -32,7 +30,7 @@ function App() {
   // eslint-disable-next-line react-hooks/set-state-in-effect -- initial fetch
   useEffect(load, [load]);
   if (failure) return <main className="plain"><h1>Twiggy Genie</h1><p className="error" role="alert">{failure}</p><button className="primary" onClick={load}>Try again</button></main>;
-  if (profile === undefined) return <main className="plain"><p>Loading…</p></main>;
+  if (profile === undefined) return <main className="plain"><p className="sr">Loading</p></main>;
   if (profile === null) return <AuthPage meta={meta} onReady={setProfile} />;
   return <Shop profile={profile} setProfile={setProfile} meta={meta} />;
 }
@@ -56,7 +54,8 @@ function Shop({ profile, setProfile, meta }: { profile: Profile; setProfile: (p:
   const following = newest && (activity.phase === 'tracking' || (!cart?.items.length && !isOver(newest.status))) ? newest : null;
   const tracked = map === 'closed' ? null : map ? orders[map] ?? null : following;
   const tracking = useTracking(tracked, onOrder);
-  const full = wide && tracked !== null;  const checkout = useRef(() => {});
+  const full = wide && tracked !== null;
+  const checkout = useRef(() => {});
   const cartDialog = useRef<HTMLDialogElement>(null);
   const profileDialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { api.cart().then(setCart).catch(() => {}); }, [profile.version]);
@@ -66,29 +65,31 @@ function Shop({ profile, setProfile, meta }: { profile: Profile; setProfile: (p:
   const panel = <CartPanel cart={cart} busy={busy} onChange={onCart} onCheckout={() => { cartDialog.current?.close(); checkout.current(); }} />;
 
   return (
-    <div className="shop">
+    <div className={`shop${full ? ' full' : ''}`}>
       <header inert={full}>
-        <h1>Twiggy Genie</h1>
-        <button className="link" onClick={() => void api.logout().catch(() => {}).then(() => setProfile(null))}>Log out</button>
+        <h1 className="brand">Twiggy Genie</h1>
+        <div className="prefs" role="group" aria-label="Your preferences">
+          <span>{profile.city}</span><span>{DIET_LABEL[profile.diet]}</span>
+          {profile.allergens.length > 0 && <span>{`No ${profile.allergens.map(allergenLabel).join(', ')}`}</span>}
+          <span>Up to {inr(profile.budget)}</span>
+          <button onClick={() => profileDialog.current?.showModal()}>Change</button>
+        </div>
+        <nav aria-label="Account">
+          {meta?.model.provider === 'scripted' && <span className="tag">Scripted demo</span>}
+          {meta && !meta.model.ready && <span className="tag">Chat model not configured</span>}
+          {canSpeak && <button className="link" aria-pressed={voice.aloud} onClick={voice.toggleAloud}>Read aloud</button>}
+          <button className="link" onClick={() => void api.logout().catch(() => {}).then(() => setProfile(null))}>Log out</button>
+        </nav>
       </header>
-      <div className="prefs" inert={full} aria-label="Your preferences">
-        <span>{profile.city}</span><span>{DIET_LABEL[profile.diet]}</span>
-        <span>{profile.allergens.length ? `No ${profile.allergens.map(allergenLabel).join(', ')}` : 'No allergens excluded'}</span>
-        <span>Up to {inr(profile.budget)}</span>
-        <button className="link" onClick={() => profileDialog.current?.showModal()}>Change</button>
-        {meta?.model.provider === 'scripted' && <span className="tag">Scripted demo, no AI model</span>}
-        {meta && !meta.model.ready && <span className="tag">Chat model not configured</span>}
-      </div>
       <main className="columns">
-        <div className={tracked ? 'left tracking' : 'left'}>
-          <Guide activity={activity} cart={cart} tracked={tracked} tracking={tracking} wide={full} onWide={setWide} onClose={() => { setWide(false); setMap('closed'); }} listening={voice.listening}
-            controls={canSpeak && <button aria-pressed={voice.aloud} onClick={voice.toggleAloud}>Read aloud</button>} />
-          <aside aria-label="Cart" inert={full}><h2>Your cart</h2>{panel}</aside>
+        <div className={tracked ? 'left tracking' : activity.phase.startsWith('approve') ? 'left approving' : 'left'}>
+          <Guide activity={activity} cart={cart} tracked={tracked} tracking={tracking} wide={full} onWide={setWide} onClose={() => { setWide(false); setMap('closed'); }} listening={voice.listening} />
+          <aside aria-label="Cart" inert={full} className={count ? '' : 'bare'}>{panel}</aside>
         </div>
         <Chat cart={cart} onCart={onCart} busy={busy} setBusy={setBusy} checkoutRef={checkout} activity={activity} onActivity={onActivity}
           onOrder={onOrder} onTrack={setMap} hidden={full} draft={draft} setDraft={setDraft} voice={voice} />
       </main>
-      <button className="cart-button primary" inert={full} onClick={() => cartDialog.current?.showModal()}>Cart, {count} {count === 1 ? 'item' : 'items'}, {inr(cart?.total ?? 0)}</button>
+      <button className="cart-button primary" inert={full} hidden={!count} onClick={() => cartDialog.current?.showModal()}>Cart, {count} {count === 1 ? 'item' : 'items'}, {inr(cart?.total ?? 0)}</button>
       <dialog ref={cartDialog} className="drawer" aria-labelledby="drawer-title">
         <div className="line"><h2 id="drawer-title">Your cart</h2><button className="quiet" onClick={() => cartDialog.current?.close()}>Close</button></div>
         {panel}
@@ -101,4 +102,4 @@ function Shop({ profile, setProfile, meta }: { profile: Profile; setProfile: (p:
   );
 }
 
-createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);
+createRoot(document.getElementById('root')!).render(<StrictMode><WorldProvider><App /></WorldProvider></StrictMode>);

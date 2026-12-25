@@ -22,8 +22,8 @@ export function DishFacts({ item }: { item: Pick<Cart['items'][number], 'veg_typ
   return (
     <p className="facts">
       <span className={`veg ${item.veg_type}`}>{VEG[item.veg_type]}{item.jain_friendly ? ', Jain-friendly' : ''}</span>
-      {' · '}Spice {item.spice_level}/5{' · '}
-      {item.allergens.length ? `Declares ${item.allergens.map(allergenLabel).join(', ')}` : 'No declared allergens'}
+      <span>Spice {item.spice_level}/5</span>
+      <span>{item.allergens.length ? `Declares ${item.allergens.map(allergenLabel).join(', ')}` : 'No declared allergens'}</span>
     </p>
   );
 }
@@ -50,40 +50,32 @@ export function CartPanel({ cart, busy, onChange, onCheckout }: {
   ].filter(Boolean);
   return (
     <>
-      {cart.items.length === 0 ? <p className="empty">Your cart is empty. Ask Genie for something to eat.</p> : (
+      {cart.items.length === 0 ? <p className="empty">Your cart is empty</p> : (
         <>
-          <p className="from">From {cart.restaurant_name}</p>
           <ul className="items">
             {cart.items.map((i) => (
               <li key={i.dish_id}>
                 <div className="line"><strong>{i.name}</strong><span>{inr(i.line_total)}</span></div>
-                <DishFacts item={i} />
+                {i.allergens.length > 0 && <p className="facts">Declares {i.allergens.map(allergenLabel).join(', ')}</p>}
                 <div className="qty" role="group" aria-label={`Quantity of ${i.name}`}>
                   <button className="quiet" disabled={locked} aria-label={i.quantity === 1 ? `Remove ${i.name}` : `One fewer ${i.name}`}
                     onClick={() => act(() => api.editCart(i.quantity === 1 ? { dish_id: i.dish_id, action: 'remove' } : { dish_id: i.dish_id, action: 'set', quantity: i.quantity - 1, expected_version: cart.version }))}>−</button>
                   <span>{i.quantity}</span>
                   <button className="quiet" disabled={locked} aria-label={`One more ${i.name}`}
                     onClick={() => act(() => api.editCart({ dish_id: i.dish_id, action: 'set', quantity: i.quantity + 1, expected_version: cart.version }))}>+</button>
-                  <span className="hint">{inr(i.unit_price)} each</span>
-                  <button className="link" disabled={locked} onClick={() => act(() => api.editCart({ dish_id: i.dish_id, action: 'remove' }))}>Remove<span className="sr"> {i.name}</span></button>
                 </div>
               </li>
             ))}
           </ul>
-          <dl className="totals">
-            <div className="grand"><dt>Total</dt><dd data-testid="cart-total">{inr(cart.total)}</dd></div>
-            <div><dt>Limit</dt><dd>{cart.budget.exclusive ? 'under' : 'up to'} {inr(cart.budget.limit)}</dd></div>
-            <div><dt>Delivery</dt><dd>about {cart.eta_minutes} min to {cart.delivery_city}</dd></div>
-          </dl>
-          {limits.length > 0 && <p className="hint">For this meal: {limits.join(', ')}</p>}
+          <div className="line grand"><span>Total</span><span data-testid="cart-total">{inr(cart.total)}</span></div>
+          <p className="hint">{[`${cart.budget.exclusive ? 'Under' : 'Up to'} ${inr(cart.budget.limit)}`, `about ${cart.eta_minutes} min`, ...limits].join(', ')}</p>
           <div className="row">
             <button className="primary" disabled={locked} onClick={onCheckout}>Preview order</button>
-            <button className="quiet" disabled={locked} onClick={() => act(api.clearCart)}>Clear cart</button>
+            <button className="quiet" disabled={locked} onClick={() => act(api.clearCart)}>Clear</button>
           </div>
         </>
       )}
       {error && <p className="error" role="alert">{error}</p>}
-      <p className="hint">Allergens are as declared in the catalogue. Restaurants do not guarantee the absence of cross-contact.</p>
     </>
   );
 }
@@ -110,25 +102,23 @@ export function OrderCard({ initial, onStatus, onTrack }: { initial: Order; onSt
     return () => source.close();
   }, [id, done]);
 
-  const reached = new Map(order.history.map((h) => [h.status, h.at]));
+  const reached = new Set(order.history.map((h) => h.status));
+  const steps = order.status === 'CANCELLED' ? [...STEPS.filter(([s]) => reached.has(s)), ['CANCELLED', 'Cancelled'] as const] : STEPS;
   return (
-    <section className="card order" aria-label="Order status">
-      <h3>{order.restaurant_name}</h3>
+    <section className="bill order" aria-label="Order status">
+      <div className="line"><h3>{order.restaurant_name}</h3><strong>{inr(order.total)}</strong></div>
+      <p>{order.items.map((i) => `${i.quantity} × ${i.name}`).join(', ')}</p>
       <p className="hint">Order ID <code>{id}</code></p>
-      <Items items={order.items} />
-      <div className="line"><strong>Total</strong><strong>{inr(order.total)}</strong></div>
       <ol className="steps">
-        {(order.status === 'CANCELLED' ? [...STEPS.filter(([s]) => reached.has(s)), ['CANCELLED', 'Cancelled'] as const] : STEPS).map(([s, text]) => (
-          <li key={s} className={reached.has(s) ? 'reached' : ''} aria-current={order.status === s ? 'step' : undefined}>
-            {text}{reached.has(s) && <time dateTime={reached.get(s)}>{new Date(reached.get(s)!).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</time>}
-          </li>
-        ))}
+        {steps.map(([s, text]) => <li key={s} className={reached.has(s) ? 'reached' : ''} aria-current={order.status === s ? 'step' : undefined}><span>{text}</span></li>)}
       </ol>
-      <p className="hint" role="status">{done ? `This order is ${order.status.toLowerCase()}.` : live ? 'Live status. This demo runs faster than the estimate.' : 'Reconnecting to live status…'}</p>
-      <button className="quiet" onClick={() => onTrack(id)}>Track on map</button>
-      {(order.status === 'PLACED' || order.status === 'ACCEPTED') && (
-        <button className="quiet" onClick={() => void api.cancelOrder(id).then(setOrder).catch((e: unknown) => setError(e instanceof ApiError ? e.message : 'Could not cancel.'))}>Cancel order</button>
-      )}
+      {!done && !live && <p className="hint" role="status">Reconnecting to live status…</p>}
+      <div className="row">
+        <button className="quiet" onClick={() => onTrack(id)}>Track on map</button>
+        {(order.status === 'PLACED' || order.status === 'ACCEPTED') && (
+          <button className="link" onClick={() => void api.cancelOrder(id).then(setOrder).catch((e: unknown) => setError(e instanceof ApiError ? e.message : 'Could not cancel.'))}>Cancel order</button>
+        )}
+      </div>
       {error && <p className="error" role="alert">{error}</p>}
     </section>
   );

@@ -417,8 +417,8 @@ class Turn {
       return this.say(`${r.error.message} Your cart is unchanged. Would you like something else or a different limit?`);
     }
     this.emit({ type: 'cart', cart: r.data });
-    const more = others.length ? ` Other matches: ${others.map((o) => `${o.name} at ${inr(o.price)}`).join('; ')}.` : '';
-    return this.checkout('price' in dish ? `I picked ${describe(dish)}.${more}` : `Added ${quantity} × ${dish.name}.`);
+    const more = others.length ? ` ${others.length} more ${others.length === 1 ? 'match' : 'matches'} if you want a change.` : '';
+    return this.checkout('price' in dish ? `I picked ${dish.name}.${more}` : `Added ${quantity} × ${dish.name}.`);
   }
 
   private async fromRestaurant(req: Request, limits: Constraints, quantity: number, cart: Cart): Promise<void> {
@@ -615,12 +615,13 @@ class Turn {
     this.emit({ type: 'preview', preview });
   }
 
+  /** Short on purpose: the preview card shows every line, price and allergen. */
   private async checkout(lead = ''): Promise<void> {
     const r = await this.call('preview_order', {});
     if (!r.ok) return this.say(`${lead} ${r.error.message}`.trim());
     const { cart } = r.data;
     const extra = r.data.requires_extra_confirmation ? ` Because it is above ${inr(HIGH_VALUE_THRESHOLD)}, I will ask you to confirm twice.` : '';
-    this.say(`${lead} Your order: ${this.lines(cart)} from ${cart.restaurant_name}, ${inr(cart.total)}, about ${cart.eta_minutes} min to ${cart.delivery_city}.${extra} Shall I place it?`.trim());
+    this.say(`${lead} ${inr(cart.total)} from ${cart.restaurant_name}, about ${cart.eta_minutes} min.${extra} Shall I place it?`.trim());
     // The explanation comes first, then the card to act on.
     this.show(r.data, 1, r.data.requires_extra_confirmation);
   }
@@ -656,7 +657,7 @@ class Turn {
     this.state.constraints = {};
     delete this.state.retry;
     this.emit({ type: 'order', order });
-    this.say(`Order placed. Your order ID is ${order.order_id}: ${inr(order.total)} from ${order.restaurant_name}, about ${order.eta_minutes} min. I'll show its status here.`);
+    this.say(`Order placed with ${order.restaurant_name} for ${inr(order.total)}. Follow it on the map.`);
   }
 
   private async track() {

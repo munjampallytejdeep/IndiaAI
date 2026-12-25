@@ -60,10 +60,17 @@ export function createApp({ db, config, log, interpreter, clock = systemClock }:
   });
 
   app.get('/healthz', (_req, res) => void res.json({ ok: true }));
+  /** One city at a time, so a cold start opens one database connection and not one per city. Cached afterwards. */
+  const cityCentres = async () => {
+    const centres: Record<string, { lat: number; lng: number }> = {};
+    for (const c of CITIES) centres[c] = await identity.cityCentre(c);
+    return centres;
+  };
   app.get('/readyz', async (_req, res) => {
     try {
       const [restaurants, dishes] = await Promise.all([db.restaurant.count(), db.dish.count()]);
       const ok = restaurants >= 120 && dishes >= 3000;
+        if (ok) await cityCentres();
       res.status(ok ? 200 : 503).json({ ok, database: true, seeded: ok });
     } catch {
       res.status(503).json({ ok: false, database: false, seeded: false });
@@ -137,7 +144,7 @@ export function createApp({ db, config, log, interpreter, clock = systemClock }:
   }
 
   app.get('/api/meta', async (_req, res) => {
-    const centres = Object.fromEntries(await Promise.all(CITIES.map(async (c) => [c, await identity.cityCentre(c)] as const)));
+    const centres = await cityCentres();
     res.json({ city_centres: centres, model: { provider: interpreter.provider, name: interpreter.model, ready: interpreter.ready } });
   });
   app.get('/api/profile', auth, async (_req, res) => {
