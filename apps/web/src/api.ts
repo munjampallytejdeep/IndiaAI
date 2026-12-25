@@ -1,4 +1,4 @@
-import type { Cart, CartInput, ChatEvent, ChatRequest, DisplayedPreview, Order, Profile, ProfilePatch, Signup } from '@twiggy/contracts';
+import type { Cart, CartInput, ChatEvent, ChatRequest, DisplayedPreview, Order, OrderRoute, Profile, ProfilePatch, Signup } from '@twiggy/contracts';
 
 export class ApiError extends Error {
   constructor(readonly code: string, message: string, readonly status: number) { super(message); }
@@ -47,6 +47,7 @@ export const api = {
   editCart: (input: CartInput) => json<Cart>('POST', '/api/cart/items', input),
   clearCart: () => json<Cart>('DELETE', '/api/cart'),
   order: (id: string) => json<Order>('GET', `/api/orders/${id}`),
+  route: (id: string) => json<OrderRoute>('GET', `/api/orders/${id}/route`),
   cancelOrder: (id: string) => json<Order>('POST', `/api/orders/${id}/cancel`, {}),
   history: () => json<History>('GET', '/api/chat/latest'),
 

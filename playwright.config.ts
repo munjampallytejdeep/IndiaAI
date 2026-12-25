@@ -19,7 +19,8 @@ export const serverEnv = (port: number): Record<string, string> => ({
 export default defineConfig({
   testDir: 'tests/e2e',
   fullyParallel: true,
-  workers: 4,
+  // Each page starts a 3D scene; more than three at once starves one laptop GPU.
+  workers: 3,
   timeout: 50_000,
   reporter: 'list',
   use: {
@@ -27,6 +28,8 @@ export default defineConfig({
     // PLAYWRIGHT_CHANNEL=chromium uses the bundled browser, as in CI.
     channel: process.env.PLAYWRIGHT_CHANNEL ?? (process.platform === 'win32' ? 'msedge' : 'chromium'),
     actionTimeout: 8_000,
+    // Still pictures by default. The guide and map tests turn animation on.
+    contextOptions: { reducedMotion: 'reduce' },
     screenshot: 'only-on-failure',
   },
   webServer: { command: 'node apps/server/dist/index.js', url: 'http://localhost:3100/readyz', env: serverEnv(3100), reuseExistingServer: false },

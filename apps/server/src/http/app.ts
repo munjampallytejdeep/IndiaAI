@@ -169,6 +169,9 @@ export function createApp({ db, config, log, interpreter, clock = systemClock }:
   app.get('/api/orders/:id', auth, async (req, res) => {
     res.json(await commerce.trackOrder(user(res), OrderRefSchema.parse({ order_id: req.params.id }).order_id));
   });
+  app.get('/api/orders/:id/route', auth, async (req, res) => {
+    res.json(await commerce.orderRoute(user(res), OrderRefSchema.parse({ order_id: req.params.id }).order_id));
+  });
   app.post('/api/orders/:id/cancel', auth, async (req, res) => {
     res.json(await commerce.cancelOrder(user(res), OrderRefSchema.parse({ order_id: req.params.id }).order_id));
   });

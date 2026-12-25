@@ -234,6 +234,18 @@ export const OrderSchema = z.strictObject({
 });
 export type Order = z.infer<typeof OrderSchema>;
 
+/** Where an order starts and ends, for its owner's map. REST only; not an MCP tool. */
+export interface OrderRoute {
+  order_id: string;
+  restaurant: { lat: number; lng: number };
+  delivery: { address: string; lat: number; lng: number };
+  distance_km: number;
+  /** Actual times once reached, otherwise expected on the demo clock. Null when cancelled. */
+  departs_at: string | null;
+  arrives_at: string | null;
+  server_time: string;
+}
+
 export const ChallengeSchema = z.strictObject({
   requires_extra_confirmation: z.literal(true),
   message: z.string(),

@@ -93,13 +93,13 @@ const STEPS: [OrderStatus, string][] = [
 ];
 const finished = (s: OrderStatus) => s === 'DELIVERED' || s === 'CANCELLED';
 
-export function OrderCard({ initial, onStatus }: { initial: Order; onStatus?: (o: Order) => void }) {
+export function OrderCard({ initial, onStatus, onTrack }: { initial: Order; onStatus: (o: Order) => void; onTrack: (id: string) => void }) {
   const [order, setOrder] = useState(initial);
   const [error, setError] = useState('');
   const [live, setLive] = useState(true);
   const id = initial.order_id;
   const done = finished(order.status);
-  useEffect(() => { onStatus?.(order); }, [order, onStatus]);
+  useEffect(() => { onStatus(order); }, [order, onStatus]);
 
   useEffect(() => {
     if (done) return;
@@ -125,6 +125,7 @@ export function OrderCard({ initial, onStatus }: { initial: Order; onStatus?: (o
         ))}
       </ol>
       <p className="hint" role="status">{done ? `This order is ${order.status.toLowerCase()}.` : live ? 'Live status. This demo runs faster than the estimate.' : 'Reconnecting to live status…'}</p>
+      <button className="quiet" onClick={() => onTrack(id)}>Track on map</button>
       {(order.status === 'PLACED' || order.status === 'ACCEPTED') && (
         <button className="quiet" onClick={() => void api.cancelOrder(id).then(setOrder).catch((e: unknown) => setError(e instanceof ApiError ? e.message : 'Could not cancel.'))}>Cancel order</button>
       )}

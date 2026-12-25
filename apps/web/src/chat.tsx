@@ -92,9 +92,9 @@ function Trace({ events }: { events: ChatEvent[] }) {
   );
 }
 
-export function Chat({ cart, onCart, busy, setBusy, checkoutRef, activity, onActivity, onOrder, draft, setDraft, voice }: {
+export function Chat({ cart, onCart, busy, setBusy, checkoutRef, activity, onActivity, onOrder, onTrack, hidden, draft, setDraft, voice }: {
   cart: Cart | null; onCart: (c: Cart) => void; busy: boolean; setBusy: (b: boolean) => void; checkoutRef: RefObject<() => void>;
-  activity: Activity; onActivity: (a: Activity) => void; onOrder: (o: Order) => void; draft: string; setDraft: (s: string) => void; voice: ReturnType<typeof useVoice>;
+  activity: Activity; onActivity: (a: Activity) => void; onOrder: (o: Order) => void; onTrack: (id: string) => void; hidden: boolean; draft: string; setDraft: (s: string) => void; voice: ReturnType<typeof useVoice>;
 }) {
   const [turns, setTurns] = useState<TurnView[]>([]);
   const [conversation, setConversation] = useState<string | null>(null);
@@ -169,7 +169,7 @@ export function Chat({ cart, onCart, busy, setBusy, checkoutRef, activity, onAct
   const retry = (t: TurnView) => void run(t.failed!.request, t.text);
 
   return (
-    <section className="chat" aria-label="Chat with Genie">
+    <section className="chat" aria-label="Chat with Genie" inert={hidden}>
       <div className="messages">
         {turns.length === 0 && (
           <div className="welcome">
@@ -201,7 +201,7 @@ export function Chat({ cart, onCart, busy, setBusy, checkoutRef, activity, onAct
                     </ul>
                   );
                 }
-                if (e.type === 'order') return <OrderCard key={i} initial={e.order} onStatus={onOrder} />;
+                if (e.type === 'order') return <OrderCard key={i} initial={e.order} onStatus={onOrder} onTrack={onTrack} />;
                 if (e.type === 'preview') {
                   return (
                     <PreviewCard key={i} preview={e.preview} current={e.preview.display_id === preview} cart={cart} busy={busy} onStale={onStale} onRefresh={() => say('checkout')}

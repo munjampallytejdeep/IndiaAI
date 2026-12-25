@@ -73,7 +73,7 @@ Map groundnut and peanuts to peanut, tree nuts to tree_nut, and prawns to shellf
 
 ## API and typed MCP contract
 
-Implement POST /api/auth/{signup,login,logout}, GET and PATCH /api/profile, POST /api/eval/token, GET /api/restaurants, GET /api/restaurants/:id/menu, GET /api/cart, POST /api/cart/items, POST /api/orders/preview, POST /api/orders, GET /api/orders/:id and POST /api/orders/:id/cancel. All commerce routes use the same services as MCP. POST /api/chat streams events over fetch. GET /api/orders/:id/events serves authenticated SSE. GET /healthz and /readyz distinguish process health from DB and seed readiness.
+Implement POST /api/auth/{signup,login,logout}, GET and PATCH /api/profile, POST /api/eval/token, GET /api/restaurants, GET /api/restaurants/:id/menu, GET /api/cart, POST /api/cart/items, POST /api/orders/preview, POST /api/orders, GET /api/orders/:id, GET /api/orders/:id/route (map data for the owner) and POST /api/orders/:id/cancel. All commerce routes use the same services as MCP. POST /api/chat streams events over fetch. GET /api/orders/:id/events serves authenticated SSE. GET /healthz and /readyz distinguish process health from DB and seed readiness.
 
 Publish actual inputSchema and outputSchema for every tool. A question mark below means optional. Define strict object schemas for each success and error. Return structuredContent and equivalent JSON text for compatibility. Tool failures use isError and a safe message. Validate output before sending. Use an object envelope with ok and either data or error containing code, message and optional details. Reject unexpected fields, invalid enum values, fractional quantities, unsafe numeric ranges and oversized text.
 

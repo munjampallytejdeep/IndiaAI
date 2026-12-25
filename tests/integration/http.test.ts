@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { TOOL_NAMES, type Challenge, type Order } from '@twiggy/contracts';
+import { TOOL_NAMES, type Challenge, type Order, type OrderRoute } from '@twiggy/contracts';
+import { distanceKm } from '@twiggy/commerce';
 import { mcp, startApp, type TestApp } from '../harness.ts';
 
 let app: TestApp;
@@ -152,9 +153,27 @@ describe('isolation', () => {
     expect(await b.call('track_order', { order_id })).toEqual(await b.call('track_order', { order_id: randomUUID() }));
     expect(await b.code('cancel_order', { order_id })).toBe('NOT_FOUND');
     expect((await app.rest(tb, 'GET', `/api/orders/${order_id}/events`)).status).toBe(404);
+    expect((await app.rest(tb, 'GET', `/api/orders/${order_id}/route`)).status).toBe(404);
     const chat = app.chat(ta);
     await chat.say('something nice');
     await expect(app.chat(tb).say('yes', { conversation_id: chat.id() })).rejects.toThrow('404');
+  });
+  it('gives the owner a route with times from the order clock, and none once cancelled', async () => {
+    const token = await app.token();
+    const u = await mcp(app.url, token);
+    const order = async () => {
+      await u.ok('add_to_cart', { dish_id: 'D0001' });
+      return (await u.ok('place_order', { confirmation_id: (await u.ok('preview_order', {})).confirmation_id })) as Order;
+    };
+    const { order_id, created_at } = await order();
+    const route = async (id: string) => (await app.rest(token, 'GET', `/api/orders/${id}/route`)).body as OrderRoute;
+    const r = await route(order_id);
+    const seconds = (at: string | null) => (Date.parse(at!) - Date.parse(created_at)) / 1000;
+    expect([seconds(r.departs_at), seconds(r.arrives_at)]).toEqual([90, 135]);
+    expect(r.distance_km).toBeGreaterThan(0);
+    expect(r.distance_km).toBeCloseTo(distanceKm(r.restaurant, r.delivery), 2);
+    await u.ok('cancel_order', { order_id });
+    expect(await route(order_id)).toMatchObject({ departs_at: null, arrives_at: null });
   });
   it('replays order events after Last-Event-ID and stops at the end', async () => {
     const token = await app.token();

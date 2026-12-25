@@ -135,6 +135,7 @@ test('says so when offline and recovers', async ({ page, context }) => {
 });
 
 test('the guide explains each step and never points at a bill that cannot be used', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   await signup(page, { budget: '1500' });
   const guide = page.getByRole('region', { name: 'Genie guide' });
   const step = guide.locator('[aria-current=step]');
@@ -183,4 +184,30 @@ test('stays usable when the browser cannot draw 3D', async ({ page }) => {
   await expect(page.getByRole('region', { name: 'Genie guide' }).locator('.scene.flat')).toBeAttached();
   await say(page, 'mysore masala dosa');
   await expect(page.getByRole('region', { name: 'Genie guide' }).getByText(/press Confirm order/)).toBeVisible();
+});
+
+test('tracks an order by its ID on the map', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await signup(page);
+  await say(page, 'mysore masala dosa');
+  await page.getByRole('button', { name: 'Confirm order' }).click();
+  const trip = page.getByRole('region', { name: 'Live tracking' });
+  const id = (await page.getByRole('region', { name: 'Order status' }).locator('code').textContent())!;
+  await expect(trip.getByText(id)).toBeVisible();
+  await expect(trip.getByText('1 Test Road, Bengaluru')).toBeVisible();
+  await expect(trip.getByText(/^(\d+\.\d) of \1 km$/)).toBeVisible();
+  await expect(page.locator('.pin.to')).toHaveText('Your address');
+
+  await page.getByRole('button', { name: 'Full screen' }).click();
+  await expect(page.locator('.stage.wide')).toBeVisible();
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.stage.wide')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Close map' }).click();
+  await expect(trip).toHaveCount(0);
+  await page.getByRole('button', { name: 'Track on map' }).click();
+  await expect(trip.getByText(id)).toBeVisible();
+  await page.getByRole('button', { name: 'Cancel order' }).click();
+  await expect(trip.getByText('Cancelled')).toBeVisible();
 });

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type { Cart, OrderStatus } from '@twiggy/contracts';
-import type { Mood, Stage } from './scene.ts';
+import type { Cart, Order, OrderStatus } from '@twiggy/contracts';
+import type { Mood, Stage, Trip, View } from './three/stage.ts';
+import { TripPanel, type Tracking } from './tracking.tsx';
 
 /** Where the customer is. Worked out from real results, never from what a model says. */
 export type Phase = 'start' | 'working' | 'answer' | 'choose' | 'approve' | 'approve_again' | 'stale' | 'tracking' | 'problem';
@@ -43,36 +44,57 @@ const moodOf = (phase: Phase, order: OrderStatus | null): Mood =>
   (phase === 'working' ? 'thinking' : phase === 'problem' ? 'worried' : phase === 'tracking' && order !== 'CANCELLED' ? 'happy' : phase === 'start' ? 'idle' : 'talking');
 
 /** The 3D canvas. If WebGL is missing the page simply shows the words without it. */
-function Scene({ mood, cart, order, onTap }: { mood: Mood; cart: Cart | null; order: OrderStatus | null; onTap: () => void }) {
+function Scene({ mood, cart, trip, onTap, mapControls }: { mood: Mood; cart: Cart | null; trip: Trip | null; onTap: () => void; mapControls?: ReactNode }) {
   const host = useRef<HTMLDivElement>(null);
   const [stage, setStage] = useState<Stage | null>(null);
   const [failed, setFailed] = useState(false);
+  const [view, setView] = useState<View>('route');
   useEffect(() => {
     let live: Stage | null = null;
     let gone = false;
-    import('./scene.ts').then(({ createStage }) => {
+    import('./three/stage.ts').then(({ createStage }) => {
       if (gone || !host.current) return;
-      live = createStage(host.current);
+      live = createStage(host.current, setView);
       live.wave();
       setStage(live);
     }).catch(() => setFailed(true));
     return () => { gone = true; live?.dispose(); setStage(null); };
   }, []);
   const dishes = cart?.items;
-  useEffect(() => { stage?.update({ mood, order, dishes: (dishes ?? []).map((i) => ({ id: i.dish_id, name: i.name })) }); }, [stage, mood, order, dishes]);
+  useEffect(() => { stage?.update({ mood, trip, dishes: (dishes ?? []).map((i) => ({ id: i.dish_id, name: i.name })) }); }, [stage, mood, trip, dishes]);
   return (
-    <div className={failed ? 'scene flat' : 'scene'} aria-hidden="true" onClick={() => { stage?.wave(); onTap(); }}>
-      <div ref={host} className="canvas" />
+    <div className={`scene${failed ? ' flat' : ''}${trip ? ' map' : ''}`}>
+      <div ref={host} className="canvas" aria-hidden="true" onClick={() => { if (!trip) { stage?.wave(); onTap(); } }} />
+      {trip && (
+        <div className="map-tools" role="group" aria-label="Map controls">
+          {!failed && (
+            <span className="views">
+              <button aria-pressed={view === 'route'} onClick={() => stage?.look('route')}>Whole route</button>
+              <button aria-pressed={view === 'rider'} onClick={() => stage?.look('rider')}>Follow rider</button>
+              <button className="square" aria-label="Zoom in" onClick={() => stage?.zoom(0.8)}>+</button>
+              <button className="square" aria-label="Zoom out" onClick={() => stage?.zoom(1.25)}>−</button>
+            </span>
+          )}
+          {mapControls}
+        </div>
+      )}
     </div>
   );
 }
-
 const read = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
 const write = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { /* private mode */ } };
 
-export function Guide({ activity, cart, order, listening, controls }: {
-  activity: Activity; cart: Cart | null; order: OrderStatus | null; listening: boolean; controls: ReactNode;
+export function Guide({ activity, cart, tracked, tracking, wide, onWide, onClose, listening, controls }: {
+  activity: Activity; cart: Cart | null; listening: boolean; controls: ReactNode;
+  tracked: Order | null; tracking: Tracking | null; wide: boolean; onWide: (wide: boolean) => void; onClose: () => void;
 }) {
+  const order = tracked?.status ?? null;
+  useEffect(() => {
+    if (!wide) return;
+    const leave = (e: KeyboardEvent) => { if (e.key === 'Escape') onWide(false); };
+    window.addEventListener('keydown', leave);
+    return () => window.removeEventListener('keydown', leave);
+  }, [wide, onWide]);
   const [tour, setTour] = useState(() => (read('genie-tour') ? -1 : 0));
   // The genie reacts to a new event for a few seconds, then settles.
   const [calmFor, setCalmFor] = useState<Activity | null>(null);
@@ -87,8 +109,13 @@ export function Guide({ activity, cart, order, listening, controls }: {
   const mood: Mood = listening ? 'listening' : touring ? 'talking' : calmFor === activity ? 'idle' : moodOf(activity.phase, order);
   const step = stepOf(activity.phase, order);
   return (
-    <section className={activity.phase === 'start' ? 'stage' : 'stage calm'} aria-label="Genie guide">
-      <Scene mood={mood} cart={cart} order={activity.phase === 'working' ? null : order} onTap={() => { if (activity.phase === 'start') setTour(0); }} />
+    <section className={`stage${activity.phase === 'start' ? '' : ' calm'}${tracked ? ' tracking' : ''}${wide ? ' wide' : ''}`} aria-label="Genie guide">
+      <Scene mood={mood} cart={cart} trip={tracking?.trip ?? null} onTap={() => { if (activity.phase === 'start') setTour(0); }} mapControls={
+        <>
+          <button onClick={() => onWide(!wide)}>{wide ? 'Smaller map' : 'Full screen'}</button>
+          <button onClick={onClose}>Close map</button>
+        </>
+      } />
       <div className="bubble">
         <p>{text}</p>
         {touring ? (
@@ -100,12 +127,12 @@ export function Guide({ activity, cart, order, listening, controls }: {
           </div>
         ) : activity.phase === 'start' && <button className="link" onClick={() => setTour(0)}>How does this work?</button>}
       </div>
-      <div className="stage-foot">
+      {tracked ? <TripPanel order={tracked} tracking={tracking} controls={controls} /> : <div className="stage-foot">
         <ol className="journey" aria-label="Ordering steps">
           {STEPS.map((s, i) => <li key={s} className={i < step ? 'past' : ''} aria-current={i === step ? 'step' : undefined}>{s}</li>)}
         </ol>
         {controls}
-      </div>
+      </div>}
     </section>
   );
 }
@@ -114,7 +141,7 @@ export function Guide({ activity, cart, order, listening, controls }: {
 export function Greeter({ text }: { text: string }) {
   return (
     <section className="stage" aria-label="Genie">
-      <Scene mood="talking" cart={null} order={null} onTap={() => {}} />
+      <Scene mood="talking" cart={null} trip={null} onTap={() => {}} />
       <div className="bubble"><p>{text}</p></div>
     </section>
   );

@@ -97,8 +97,8 @@ Local results, 25 December 2026, Windows 11, Node 26.10, PostgreSQL 18.4:
 | Check | Result |
 | --- | --- |
 | Types and lint | Clean |
-| Unit and integration tests | 150 of 150 passed, on real PostgreSQL and HTTP |
-| Browser tests, including a server restart mid-order, the guide, voice input and no-3D fallback | 10 of 10 passed |
+| Unit and integration tests | 151 of 151 passed, on real PostgreSQL and HTTP |
+| Browser tests, including a server restart mid-order, map tracking, the guide, voice input and no-3D fallback | 11 of 11 passed |
 | SDK client journey, `test:mcp` | 7 of 7 passed |
 | MCP Inspector 2.13.0 (CLI mode) | 8 tools, 8 input and 8 output schemas; D0010 `ALLERGEN_BLOCKED`, D0002 `DIET_BLOCKED`, D0001 ₹343 |
 | Gemini adapter | Request and response handling tested against a stubbed network only |
@@ -147,7 +147,8 @@ One long-running container serves the UI, API, MCP and the order simulator. It n
 - Orders, addresses and couriers are simulated. The status timeline runs in 135 seconds whatever the displayed ETA.
 - Allergen data is what the catalogue declares. It says nothing about cross-contact.
 - Allergens outside the seven catalogue values cannot be checked. Genie says so and asks how to continue.
-- The 3D genie, counter and scooter are decoration drawn from primitives in [scene.ts](apps/web/src/scene.ts). The genie's guidance is fixed text chosen from real tool results, not model output. The page works the same without WebGL, and the scene stays still when the system asks for reduced motion.
+- The tracking map is illustrated. Pin direction, distance, address, order ID and times come from the order; streets, buildings and traffic are drawn, and the rider moves along the demo clock rather than GPS. No map service is contacted, so addresses stay in the app. `GET /api/orders/:id/route` serves this to the order's owner only and is not an MCP tool.
+- The 3D genie, kitchen and city are drawn in code in [three/](apps/web/src/three/). Detail drops automatically when frames arrive late. The genie's guidance is fixed text chosen from real tool results, not model output. The page works the same without WebGL, and the scene stays still when the system asks for reduced motion.
 - Voice is optional and uses the browser's own speech features, so some browsers send microphone audio to their vendor. Speech only fills the message box; the customer still presses Send. It was tested with a stand-in recogniser, not a real microphone.
 - Usual-order suggestions and shared carts are not built. Common Hinglish phrases are covered by tests; wider coverage depends on the live model.
 - `npm audit` reports four high advisories in the Prisma CLI's own dependencies (`effect`, `mysql2`). The CLI runs migrations only and handles no user input. The offered fix is Prisma 8, which had no matching `@prisma/client` release at build time.

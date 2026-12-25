@@ -7,6 +7,7 @@ import { Chat } from './chat.tsx';
 import { AuthPage, DIET_LABEL, ProfileEditor, allergenLabel } from './profile.tsx';
 import { Guide, type Activity } from './guide.tsx';
 import { canSpeak, useVoice } from './voice.ts';
+import { isOver, useTracking } from './tracking.tsx';
 import '@fontsource/baloo-2/500.css';
 import '@fontsource/baloo-2/700.css';
 import '@fontsource/mukta/400.css';
@@ -20,7 +21,9 @@ function App() {
   const [failure, setFailure] = useState('');
   const load = useCallback(() => {
     setFailure('');
-    api.meta().then(setMeta).catch(() => {});
+    // Sign-up needs the city list, so keep trying.
+    const meta = () => { api.meta().then(setMeta).catch(() => setTimeout(meta, 3000)); };
+    meta();
     api.profile().then(setProfile).catch((e: unknown) => {
       if (e instanceof ApiError && e.status === 401) setProfile(null);
       else setFailure(e instanceof ApiError ? e.message : 'Something went wrong.');
@@ -38,13 +41,22 @@ function Shop({ profile, setProfile, meta }: { profile: Profile; setProfile: (p:
   const [cart, setCart] = useState<Cart | null>(null);
   const [busy, setBusy] = useState(false);
   const [activity, setActivity] = useState<Activity>({ phase: 'start' });
-  const [order, setOrder] = useState<Order | null>(null);
+  const [orders, setOrders] = useState<Record<string, Order>>({});
+  // An order ID the customer opened, 'closed', or null to follow the conversation.
+  const [map, setMap] = useState<string | null>(null);
+  const [wide, setWide] = useState(false);
   const [draft, setDraft] = useState('');
   const voice = useVoice(setDraft);
-  // Several past orders can be on screen; the scene follows the newest.
-  const onOrder = useCallback((next: Order) => setOrder((old) => (old && old.created_at > next.created_at ? old : next)), []);
-  const tracked = activity.phase === 'tracking' || !cart?.items.length ? order?.status ?? null : null;
-  const checkout = useRef(() => {});
+  const onOrder = useCallback((next: Order) => setOrders((all) => {
+    const old = all[next.order_id];
+    return old && (old.updated_at > next.updated_at || old.status === next.status) ? all : { ...all, [next.order_id]: next };
+  }), []);
+  const onActivity = useCallback((a: Activity) => { setActivity(a); if (a.phase !== 'working') setMap(null); }, []);
+  const newest = Object.values(orders).reduce<Order | null>((a, b) => (a && a.created_at > b.created_at ? a : b), null);
+  const following = newest && (activity.phase === 'tracking' || (!cart?.items.length && !isOver(newest.status))) ? newest : null;
+  const tracked = map === 'closed' ? null : map ? orders[map] ?? null : following;
+  const tracking = useTracking(tracked, onOrder);
+  const full = wide && tracked !== null;  const checkout = useRef(() => {});
   const cartDialog = useRef<HTMLDialogElement>(null);
   const profileDialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { api.cart().then(setCart).catch(() => {}); }, [profile.version]);
@@ -55,11 +67,11 @@ function Shop({ profile, setProfile, meta }: { profile: Profile; setProfile: (p:
 
   return (
     <div className="shop">
-      <header>
+      <header inert={full}>
         <h1>Twiggy Genie</h1>
         <button className="link" onClick={() => void api.logout().catch(() => {}).then(() => setProfile(null))}>Log out</button>
       </header>
-      <div className="prefs" aria-label="Your preferences">
+      <div className="prefs" inert={full} aria-label="Your preferences">
         <span>{profile.city}</span><span>{DIET_LABEL[profile.diet]}</span>
         <span>{profile.allergens.length ? `No ${profile.allergens.map(allergenLabel).join(', ')}` : 'No allergens excluded'}</span>
         <span>Up to {inr(profile.budget)}</span>
@@ -68,15 +80,15 @@ function Shop({ profile, setProfile, meta }: { profile: Profile; setProfile: (p:
         {meta && !meta.model.ready && <span className="tag">Chat model not configured</span>}
       </div>
       <main className="columns">
-        <div className="left">
-          <Guide activity={activity} cart={cart} order={tracked} listening={voice.listening}
+        <div className={tracked ? 'left tracking' : 'left'}>
+          <Guide activity={activity} cart={cart} tracked={tracked} tracking={tracking} wide={full} onWide={setWide} onClose={() => { setWide(false); setMap('closed'); }} listening={voice.listening}
             controls={canSpeak && <button aria-pressed={voice.aloud} onClick={voice.toggleAloud}>Read aloud</button>} />
-          <aside aria-label="Cart"><h2>Your cart</h2>{panel}</aside>
+          <aside aria-label="Cart" inert={full}><h2>Your cart</h2>{panel}</aside>
         </div>
-        <Chat cart={cart} onCart={onCart} busy={busy} setBusy={setBusy} checkoutRef={checkout} activity={activity} onActivity={setActivity}
-          onOrder={onOrder} draft={draft} setDraft={setDraft} voice={voice} />
+        <Chat cart={cart} onCart={onCart} busy={busy} setBusy={setBusy} checkoutRef={checkout} activity={activity} onActivity={onActivity}
+          onOrder={onOrder} onTrack={setMap} hidden={full} draft={draft} setDraft={setDraft} voice={voice} />
       </main>
-      <button className="cart-button primary" onClick={() => cartDialog.current?.showModal()}>Cart, {count} {count === 1 ? 'item' : 'items'}, {inr(cart?.total ?? 0)}</button>
+      <button className="cart-button primary" inert={full} onClick={() => cartDialog.current?.showModal()}>Cart, {count} {count === 1 ? 'item' : 'items'}, {inr(cart?.total ?? 0)}</button>
       <dialog ref={cartDialog} className="drawer" aria-labelledby="drawer-title">
         <div className="line"><h2 id="drawer-title">Your cart</h2><button className="quiet" onClick={() => cartDialog.current?.close()}>Close</button></div>
         {panel}

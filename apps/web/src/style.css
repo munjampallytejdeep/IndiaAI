@@ -53,6 +53,28 @@ legend { font-weight: 600; padding: 0 .3rem; }
 .journey [aria-current] { background: var(--marigold); color: var(--ink); }
 .stage-foot button { min-height: 40px; background: transparent; border-color: #ffffff80; color: #fff; padding: 0 .8rem; } .stage-foot button[aria-pressed=true] { background: #fff; color: var(--ink); }
 
+/* ---------- tracking map ---------- */
+.left.tracking { grid-template-rows: minmax(24rem, 3.4fr) minmax(5.5rem, 1fr); }
+.scene.map { cursor: grab; } .scene.map:active { cursor: grabbing; }
+.pins { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.pin { position: absolute; top: 0; left: 0; max-width: 11rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: .05rem .6rem; border-radius: 8px; background: #fff; font-weight: 700; font-size: .92rem; border-bottom: 4px solid var(--marigold); }
+.pin.to { border-color: var(--teal); } .pin.rider { background: var(--rani); color: #fff; border: 0; } .pin[hidden] { display: none; }
+.pin.compass { top: .75rem; left: .75rem; width: 2.2rem; height: 2.2rem; padding: 0; display: grid; place-items: center; border: 0; border-top: 4px solid var(--rani); border-radius: 50%; }
+.map-tools { position: absolute; top: .6rem; right: .6rem; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .4rem; max-width: calc(100% - 4rem); }
+.views { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .4rem; } .map-tools button { min-height: 40px; padding: 0 .75rem; background: #fff; border-color: #fff; font-size: .92rem; } .map-tools .square { width: 40px; padding: 0; font-size: 1.2rem; }
+.map-tools button:hover { border-color: var(--teal); } .map-tools [aria-pressed=true] { background: var(--teal-deep); border-color: var(--teal-deep); color: #fff; }
+.trip { background: var(--teal-deep); color: #fff; padding: .55rem 1rem .6rem; display: grid; gap: .45rem; }
+.trip-id { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .6rem; } .trip-id > span { margin-right: auto; } .trip code { font-size: .92rem; font-weight: 700; color: var(--marigold); }
+.trip button { min-height: 36px; background: transparent; border-color: #ffffff80; color: #fff; padding: 0 .7rem; font-size: .92rem; } .trip button[aria-pressed=true] { background: #fff; color: var(--ink); }
+.trip dl { display: grid; grid-template-columns: 1fr 1.3fr auto auto; gap: .2rem 1.2rem; } .trip dt { font-size: .84rem; color: #cfe5e2; } .trip dd { font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.stops { display: grid; grid-template-columns: repeat(5, 1fr); gap: .3rem; font-size: .88rem; } .stops li { border-top: 5px solid #ffffff45; padding-top: .1rem; color: #cfe5e2; }
+.stops .past { border-color: var(--marigold); color: #fff; } .stops [aria-current] { font-weight: 700; color: var(--marigold); }
+.trip-note { font-size: .84rem; color: #cfe5e2; line-height: 1.3; }
+.stage.tracking .bubble { top: auto; bottom: 1rem; width: min(46%, 17rem); padding: .55rem .85rem; } .stage.tracking .bubble p { font-size: 1rem; line-height: 1.3; }
+.stage.tracking { grid-template-areas: 'view' 'trip'; } .stage.tracking > * { grid-area: view; } .stage.tracking .trip { grid-area: trip; } .stage.tracking .bubble { position: relative; left: 1rem; align-self: end; justify-self: start; }
+.stage.tracking .bubble::after { top: calc(50% - 8px); }
+.stage.wide { position: fixed; inset: 0; z-index: 20; height: auto !important; }
+
 /* ---------- pages ---------- */
 .auth { min-height: 100dvh; display: grid; grid-template-columns: 1fr minmax(24rem, 34rem); }
 .auth > .stage { position: sticky; top: 0; height: 100dvh; }
@@ -114,4 +136,8 @@ dialog[open] { display: grid; gap: .9rem; } dialog::backdrop { background: rgb(1
   .shop > header { padding: 0 .75rem; } .prefs { padding: 0 .75rem .2rem; gap: 0 .8rem; font-size: .94rem; } .link { min-height: 36px; }
   .messages { padding: .9rem .75rem; } .bottom { padding: .5rem .75rem; } .chips { flex-wrap: nowrap; overflow-x: auto; } .chips button { flex: none; }
   .cart-button { display: block; border-radius: 0; min-height: 50px; }
+  .left .stage.tracking { height: 20.5rem; } .left .stage.tracking.wide { height: auto; } .stage.tracking:not(.wide) .bubble, .stage.tracking:not(.wide) .trip-note { display: none; }
+  .trip { padding: .3rem .6rem .4rem; gap: .25rem; } .trip code { font-size: .8rem; } .trip-id > span { flex-basis: 100%; font-size: .85rem; } .trip-id button { min-height: 32px; }
+  .trip dl { grid-template-columns: 1fr 1fr; gap: 0 .8rem; font-size: .92rem; } .stage.tracking:not(.wide) .trip dl > :nth-child(-n+2) { display: none; } .stops { font-size: .74rem; line-height: 1.15; }
+  .stage.tracking:not(.wide) .views { display: none; } .map-tools { gap: .3rem; } .map-tools button { min-height: 36px; padding: 0 .55rem; font-size: .84rem; } .map-tools .square { width: 36px; } .pin { font-size: .8rem; max-width: 8.5rem; }
 }

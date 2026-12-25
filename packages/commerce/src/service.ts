@@ -3,7 +3,7 @@ import { Prisma, type Db, type Tx } from '@twiggy/db';
 import {
   HIGH_VALUE_THRESHOLD,
   type Allergen, type Cart, type CartInput, type City, type Constraints, type Diet, type DishSummary, type Filters,
-  type MenuData, type Order, type OrderStatus, type PlaceResult, type Preview, type SearchData, type VegType,
+  type MenuData, type Order, type OrderRoute, type OrderStatus, type PlaceResult, type Preview, type SearchData, type VegType,
 } from '@twiggy/contracts';
 import {
   DomainError, HIGH_VALUE_PAISE, distanceKm, etaMinutes, matchesQuery, mergeConstraints, normaliseAllergens,
@@ -448,6 +448,23 @@ export class Commerce {
     const order = await this.db.order.findFirst({ where: { id: orderId, userId }, include: orderInclude });
     if (!order) throw new DomainError('NOT_FOUND', 'Order not found.');
     return toOrder(order);
+  }
+
+  /** Map data for the owner. The rider is simulated, so times come from the order clock. */
+  async orderRoute(userId: string, orderId: string): Promise<OrderRoute> {
+    const o = await this.db.order.findFirst({ where: { id: orderId, userId }, include: { events: true, restaurant: { select: { lat: true, lng: true } } } });
+    if (!o) throw new DomainError('NOT_FOUND', 'Order not found.');
+    const at = (status: OrderStatus) => {
+      if (o.status === 'CANCELLED') return null;
+      const seconds = TIMELINE.find(([s]) => s === status)![1];
+      return (o.events.find((e) => e.status === status)?.at ?? new Date(o.createdAt.getTime() + seconds * 1000)).toISOString();
+    };
+    const to = { lat: o.deliveryLat, lng: o.deliveryLng };
+    return {
+      order_id: o.id, restaurant: o.restaurant, delivery: { address: o.deliveryAddress, ...to },
+      distance_km: Number(distanceKm(o.restaurant, to).toFixed(2)),
+      departs_at: at('OUT_FOR_DELIVERY'), arrives_at: at('DELIVERED'), server_time: this.clock.now().toISOString(),
+    };
   }
 
   async cancelOrder(userId: string, orderId: string): Promise<Order> {
