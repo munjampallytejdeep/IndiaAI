@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Order, OrderRoute, OrderStatus } from '@twiggy/contracts';
 import { api } from './api.ts';
+import { shortId } from './cart.tsx';
 import type { Trip } from './three/stage.ts';
 
 const STOPS: [OrderStatus, string][] = [
@@ -65,18 +66,14 @@ export function TripPanel({ order, tracking }: { order: Order; tracking: Trackin
     <section className="trip" aria-label="Live tracking">
       <dl>
         <div className="big"><dt>{timing[0]}</dt><dd>{timing[1]}</dd></div>
-        <div><dt>Distance left</dt><dd>{route ? `${(route.distance_km * (1 - p)).toFixed(1)} of ${route.distance_km.toFixed(1)} km` : '…'}</dd></div>
-        <div><dt>To</dt><dd>{route ? route.delivery.address : order.delivery_city}</dd></div>
-      </dl>      {order.status !== 'CANCELLED' && (
+        <div><dt>Demo rider</dt><dd>{route ? `${(route.distance_km * (1 - p)).toFixed(1)} km away` : '…'}</dd></div>
+        <div className="trip-id"><dt>Order</dt><dd><code title={order.order_id}>{shortId(order.order_id)}</code> <button className="link" onClick={() => { void navigator.clipboard?.writeText(order.order_id).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); }).catch(() => {}); }}>{copied ? 'Copied' : 'Copy ID'}</button></dd></div>
+      </dl>
+      {order.status !== 'CANCELLED' && (
         <ol className="stops">
           {STOPS.map(([s, text], i) => <li key={s} className={i <= reached ? 'past' : ''} aria-current={i === reached ? 'step' : undefined}>{text}</li>)}
         </ol>
       )}
-      <div className="trip-id">
-        <span>Order <code>{order.order_id}</code></span>
-        <button className="link" onClick={() => { void navigator.clipboard?.writeText(order.order_id).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); }).catch(() => {}); }}>{copied ? 'Copied' : 'Copy'}</button>
-        <span className="hint">Illustrated map, simulated rider</span>
-      </div>
     </section>
   );
 }

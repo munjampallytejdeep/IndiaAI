@@ -2,7 +2,7 @@ import { GoogleGenAI } from '@google/genai';
 import { z } from 'zod';
 import { InterpretationSchema, ModelError, type CallUsage, type Interpreter } from './interpreter.ts';
 
-export const PROMPT_VERSION = '2026-12-25.1';
+export const PROMPT_VERSION = '2026-12-25.2';
 const TIMEOUT_MS = 20_000;
 
 const SYSTEM = `You convert one message from a food-ordering customer in India into JSON. You do not reply to the customer and you cannot approve or place orders.
@@ -11,6 +11,7 @@ Intents:
 - order: wants food and gives at least one usable criterion (dish, cuisine, restaurant, diet, allergen to avoid, limit, spice)
 - add: wants a further dish alongside the current cart
 - set_quantity: changes how many of something already mentioned, e.g. "make it two", "do kar do"
+- If one message names several dishes, put the first in query and quantity, and each further dish in also with its own quantity
 - remove, swap: edits a cart item. For swap, target is the old item and query the new one, or null if unspecified
 - show_cart, clear_cart, track, cancel_order
 - checkout: wants to order what is already in the cart, including "order now, no need to ask"

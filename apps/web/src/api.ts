@@ -1,7 +1,7 @@
-import type { Cart, CartInput, ChatEvent, ChatRequest, DisplayedPreview, Order, OrderRoute, Profile, ProfilePatch, Signup } from '@twiggy/contracts';
+import type { Cart, CartInput, ChatEvent, ChatRequest, DisplayedPreview, MenuData, Order, OrderRoute, Profile, ProfilePatch, SearchData, Signup } from '@twiggy/contracts';
 
 export class ApiError extends Error {
-  constructor(readonly code: string, message: string, readonly status: number) { super(message); }
+  constructor(readonly code: string, message: string, readonly status: number, readonly details: Record<string, unknown> = {}) { super(message); }
 }
 export interface Meta {
   city_centres: Record<string, { lat: number; lng: number }>;
@@ -26,8 +26,8 @@ async function send(method: string, path: string, body?: unknown, signal?: Abort
     throw new ApiError('OFFLINE', 'Could not reach Twiggy. Check your connection and try again.', 0);
   }
   if (res.ok) return res;
-  const error = ((await res.json().catch(() => null)) as { error?: { code: string; message: string } } | null)?.error;
-  throw new ApiError(error?.code ?? 'UNAVAILABLE', error?.message ?? 'Twiggy is not responding. Try again shortly.', res.status);
+  const error = ((await res.json().catch(() => null)) as { error?: { code: string; message: string; details?: Record<string, unknown> } } | null)?.error;
+  throw new ApiError(error?.code ?? 'UNAVAILABLE', error?.message ?? 'Twiggy is not responding. Try again shortly.', res.status, error?.details);
 }
 const json = async <T>(method: string, path: string, body?: unknown) => (await (await send(method, path, body)).json()) as T;
 const session = async (p: Promise<Session>) => {
@@ -43,6 +43,8 @@ export const api = {
   signup: (body: Signup) => session(json<Session>('POST', '/api/auth/signup', body)),
   logout: async () => { await send('POST', '/api/auth/logout', {}); csrf = ''; },
   saveProfile: async (patch: ProfilePatch) => (await json<{ profile: Profile }>('PATCH', '/api/profile', patch)).profile,
+  restaurants: (filters: Record<string, string>) => json<SearchData>('GET', `/api/restaurants?${new URLSearchParams({ ...filters, limit: '50' })}`),
+  menu: (id: string) => json<MenuData>('GET', `/api/restaurants/${id}/menu?limit=50`),
   cart: () => json<Cart>('GET', '/api/cart'),
   editCart: (input: CartInput) => json<Cart>('POST', '/api/cart/items', input),
   clearCart: () => json<Cart>('DELETE', '/api/cart'),

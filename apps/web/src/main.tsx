@@ -6,6 +6,7 @@ import { CartPanel, inr } from './cart.tsx';
 import { Chat } from './chat.tsx';
 import { AuthPage, DIET_LABEL, ProfileEditor, allergenLabel } from './profile.tsx';
 import { Guide, type Activity } from './guide.tsx';
+import { MenuBrowser } from './menu.tsx';
 import { canSpeak, useVoice } from './voice.ts';
 import { isOver, useTracking } from './tracking.tsx';
 import { WorldProvider } from './world.tsx';
@@ -45,6 +46,9 @@ function Shop({ profile, setProfile, meta }: { profile: Profile; setProfile: (p:
   const [wide, setWide] = useState(false);
   const [draft, setDraft] = useState('');
   const voice = useVoice(setDraft);
+  const [trace, setTrace] = useState(false);
+  /** Counts openings, so the menu starts fresh each time. */
+  const [menu, setMenu] = useState(0);
   const onOrder = useCallback((next: Order) => setOrders((all) => {
     const old = all[next.order_id];
     return old && (old.updated_at > next.updated_at || old.status === next.status) ? all : { ...all, [next.order_id]: next };
@@ -58,38 +62,45 @@ function Shop({ profile, setProfile, meta }: { profile: Profile; setProfile: (p:
   const checkout = useRef(() => {});
   const cartDialog = useRef<HTMLDialogElement>(null);
   const profileDialog = useRef<HTMLDialogElement>(null);
+  const menuDialog = useRef<HTMLDialogElement>(null);
+  const openMenu = useCallback(() => { cartDialog.current?.close(); setMenu((n) => n + 1); menuDialog.current?.showModal(); }, []);
   useEffect(() => { api.cart().then(setCart).catch(() => {}); }, [profile.version]);
   // Late responses must not overwrite a newer cart.
   const onCart = useCallback((next: Cart) => setCart((old) => (old && old.version > next.version ? old : next)), []);
   const count = cart?.items.reduce((n, i) => n + i.quantity, 0) ?? 0;
-  const panel = <CartPanel cart={cart} busy={busy} onChange={onCart} onCheckout={() => { cartDialog.current?.close(); checkout.current(); }} />;
+  const reviewing = activity.phase === 'approve' || activity.phase === 'approve_again';
+  const review = () => { cartDialog.current?.close(); menuDialog.current?.close(); checkout.current(); };
+  const panel = <CartPanel cart={cart} busy={busy} reviewing={reviewing} onChange={onCart} onCheckout={review} onMenu={openMenu} />;
 
   return (
     <div className={`shop${full ? ' full' : ''}`}>
       <header inert={full}>
         <h1 className="brand">Twiggy Genie</h1>
         <div className="prefs" role="group" aria-label="Your preferences">
-          <span>{profile.city}</span><span>{DIET_LABEL[profile.diet]}</span>
+          <div><span>{profile.city}</span><span>{DIET_LABEL[profile.diet]}</span>
           {profile.allergens.length > 0 && <span>{`No ${profile.allergens.map(allergenLabel).join(', ')}`}</span>}
-          <span>Up to {inr(profile.budget)}</span>
+          <span>Up to {inr(profile.budget)}</span></div>
           <button onClick={() => profileDialog.current?.showModal()}>Change</button>
         </div>
         <nav aria-label="Account">
           {meta?.model.provider === 'scripted' && <span className="tag">Scripted demo</span>}
           {meta && !meta.model.ready && <span className="tag">Chat model not configured</span>}
-          {canSpeak && <button className="link" aria-pressed={voice.aloud} onClick={voice.toggleAloud}>Read aloud</button>}
           <button className="link" onClick={() => void api.logout().catch(() => {}).then(() => setProfile(null))}>Log out</button>
         </nav>
       </header>
-      <main className="columns">
-        <div className={tracked ? 'left tracking' : activity.phase.startsWith('approve') ? 'left approving' : 'left'}>
-          <Guide activity={activity} cart={cart} tracked={tracked} tracking={tracking} wide={full} onWide={setWide} onClose={() => { setWide(false); setMap('closed'); }} listening={voice.listening} />
-          <aside aria-label="Cart" inert={full} className={count ? '' : 'bare'}>{panel}</aside>
-        </div>
-        <Chat cart={cart} onCart={onCart} busy={busy} setBusy={setBusy} checkoutRef={checkout} activity={activity} onActivity={onActivity}
+      <main className={`columns${tracked ? ' tracking' : reviewing ? ' approving' : ''}`}>
+        <Guide activity={activity} cart={cart} tracked={tracked} tracking={tracking} wide={full} onWide={setWide} onClose={() => { setWide(false); setMap('closed'); }} listening={voice.listening} />
+        <Chat cart={cart} onCart={onCart} busy={busy} setBusy={setBusy} checkoutRef={checkout} activity={activity} onActivity={onActivity} trace={trace} onMenu={openMenu}
           onOrder={onOrder} onTrack={setMap} hidden={full} draft={draft} setDraft={setDraft} voice={voice} />
+        {(!tracked || count > 0) && <aside aria-label="Cart" inert={full}><h2>Your cart</h2>{panel}</aside>}
       </main>
-      <button className="cart-button primary" inert={full} hidden={!count} onClick={() => cartDialog.current?.showModal()}>Cart, {count} {count === 1 ? 'item' : 'items'}, {inr(cart?.total ?? 0)}</button>
+      <div className="bar" inert={full}>
+        <button className="quiet" onClick={openMenu}>Menu</button>
+        <button className="primary" hidden={!count} onClick={() => cartDialog.current?.showModal()}>Cart, {count} {count === 1 ? 'item' : 'items'}, {inr(cart?.total ?? 0)}</button>
+      </div>
+      <dialog ref={menuDialog} className="menu" aria-labelledby="menu-title">
+        {menu > 0 && <MenuBrowser key={menu} cart={cart} onCart={onCart} onClose={() => menuDialog.current?.close()} onReview={review} />}
+      </dialog>
       <dialog ref={cartDialog} className="drawer" aria-labelledby="drawer-title">
         <div className="line"><h2 id="drawer-title">Your cart</h2><button className="quiet" onClick={() => cartDialog.current?.close()}>Close</button></div>
         {panel}
@@ -97,6 +108,11 @@ function Shop({ profile, setProfile, meta }: { profile: Profile; setProfile: (p:
       <dialog ref={profileDialog} aria-labelledby="profile-title">
         <h2 id="profile-title">Your preferences</h2>
         <ProfileEditor key={profile.version} profile={profile} meta={meta} onClose={() => profileDialog.current?.close()} onSaved={(p) => { setProfile(p); profileDialog.current?.close(); }} />
+        <fieldset className="switches">
+          <legend>Chat</legend>
+          {canSpeak && <label><input type="checkbox" checked={voice.aloud} onChange={voice.toggleAloud} />Read replies aloud</label>}
+          <label><input type="checkbox" checked={trace} onChange={(e) => setTrace(e.target.checked)} />Show the steps Genie took</label>
+        </fieldset>
       </dialog>
     </div>
   );

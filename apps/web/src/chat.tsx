@@ -27,9 +27,7 @@ function outcome(events: ChatEvent[]): Activity {
   return { phase: has('options') ? 'choose' : 'answer' };
 }
 const CHIPS: Partial<Record<Activity['phase'], string[]>> = {
-  approve: ['Make it two', 'Less spicy'],
   tracking: ['Where is my order?'],
-  answer: ['North Indian food', 'Show my cart'],
 };
 
 function useNow(active: boolean) {
@@ -42,9 +40,9 @@ function useNow(active: boolean) {
   return now;
 }
 
-function PreviewCard({ preview, current, cart, busy, onAnswer, onRefresh, onStale }: {
+function PreviewCard({ preview, current, cart, busy, onAnswer, onRefresh, onStale, onMenu }: {
   preview: DisplayedPreview; current: boolean; cart: Cart | null; busy: boolean;
-  onAnswer: (type: 'confirm' | 'decline') => void; onRefresh: () => void; onStale: () => void;
+  onAnswer: (type: 'confirm' | 'decline') => void; onRefresh: () => void; onStale: () => void; onMenu: () => void;
 }) {
   const now = useNow(current);
   const left = Math.max(0, Math.ceil((Date.parse(preview.expires_at) - now) / 1000));
@@ -55,22 +53,23 @@ function PreviewCard({ preview, current, cart, busy, onAnswer, onRefresh, onStal
   useEffect(() => { if (stale) onStale(); }, [stale, onStale]);
   return (
     <section className={`bill preview ${usable ? '' : 'spent'}`} aria-label="Order preview">
-      <h3>{preview.stage === 2 ? 'Second confirmation' : 'Check your order'}</h3>
-      <p className="hint">{c.restaurant_name}, about {c.eta_minutes} min to {c.delivery_city}</p>
+      <h3>{preview.stage === 2 ? 'Second confirmation' : 'Your order'}</h3>
+      <p className="hint">{c.restaurant_name}, about {c.eta_minutes} min</p>
       <Items items={c.items} />
-      <div className="line grand"><strong>Total</strong><strong>{inr(c.total)}</strong></div>
       {usable && preview.requires_extra_confirmation && (
         <p className="notice">{preview.stage === 2 ? `Nothing is ordered yet. ${inr(c.total)} is above ₹2,000, so please confirm once more.` : 'Orders above ₹2,000 need two confirmations.'}</p>
       )}
-      {usable && (
-        <>
+      <div className="decide">
+        <div className="line grand"><strong>Total</strong><strong>{inr(c.total)}</strong></div>
+        {usable && (
           <div className="row">
             <button className="primary" disabled={busy} onClick={() => onAnswer('confirm')}>{preview.stage === 2 ? `Yes, place order for ${inr(c.total)}` : 'Confirm order'}</button>
             <button className="quiet" disabled={busy} onClick={() => onAnswer('decline')}>Not now</button>
+            {preview.stage === 1 && <button className="link" disabled={busy} onClick={onMenu}>Add more dishes</button>}
           </div>
-          <p className="hint">{left <= 60 ? `This bill expires in ${left} sec. ` : ''}Allergens are as the restaurant declares them. Cross-contact is possible.</p>
-        </>
-      )}
+        )}
+      </div>
+      {usable && <p className="hint">{left <= 60 ? `This bill expires in ${left} sec. ` : ''}Allergens are as the restaurant declares them. Cross-contact is possible.</p>}
       {current && !usable && (
         <>
           <p className="notice">{changed ? 'Your cart changed after this preview.' : 'This preview expired.'} Nothing was ordered.</p>
@@ -93,9 +92,10 @@ function Trace({ events }: { events: ChatEvent[] }) {
   );
 }
 
-export function Chat({ cart, onCart, busy, setBusy, checkoutRef, activity, onActivity, onOrder, onTrack, hidden, draft, setDraft, voice }: {
+export function Chat({ cart, onCart, busy, setBusy, checkoutRef, activity, onActivity, onOrder, onTrack, hidden, draft, setDraft, voice, trace, onMenu }: {
   cart: Cart | null; onCart: (c: Cart) => void; busy: boolean; setBusy: (b: boolean) => void; checkoutRef: RefObject<() => void>;
   activity: Activity; onActivity: (a: Activity) => void; onOrder: (o: Order) => void; onTrack: (id: string) => void; hidden: boolean; draft: string; setDraft: (s: string) => void; voice: ReturnType<typeof useVoice>;
+  /** Show the tool calls behind each reply. */ trace: boolean; onMenu: () => void;
 }) {
   const [turns, setTurns] = useState<TurnView[]>([]);
   const [conversation, setConversation] = useState<string | null>(null);
@@ -209,7 +209,7 @@ export function Chat({ cart, onCart, busy, setBusy, checkoutRef, activity, onAct
                 if (e.type === 'order') return <OrderCard key={i} initial={e.order} onStatus={onOrder} onTrack={onTrack} />;
                 if (e.type === 'preview') {
                   return (
-                    <PreviewCard key={i} preview={e.preview} current={e.preview.display_id === preview} cart={cart} busy={busy} onStale={onStale} onRefresh={() => say('checkout')}
+                    <PreviewCard key={i} preview={e.preview} current={e.preview.display_id === preview} cart={cart} busy={busy} onStale={onStale} onMenu={onMenu} onRefresh={() => say('checkout')}
                       onAnswer={(type) => void run({ ...base(), action: { type, display_id: e.preview.display_id } }, `[${type}]`)} />
                   );
                 }
@@ -217,7 +217,7 @@ export function Chat({ cart, onCart, busy, setBusy, checkoutRef, activity, onAct
               })}
               {!t.failed && !t.events.some((e) => e.type === 'done') && <p className="dots" aria-hidden="true"><i /><i /><i /></p>}
               {t.failed && <p className="error">{t.failed.message} <button className="link" disabled={busy} onClick={() => retry(t)}>Try again</button></p>}
-              <Trace events={t.events} />
+              {trace && <Trace events={t.events} />}
             </div>
           </article>
         ))}

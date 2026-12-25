@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { ALLERGENS, CUISINES, DIETS } from '@twiggy/contracts';
 import { normaliseAllergens, lookupAllergen, stricterDiet, tokens } from '@twiggy/commerce';
-import { isGrounded, readHardFacts, type HardFacts } from './text.ts';
+import { isGrounded, readCount, readHardFacts, type HardFacts } from './text.ts';
 
 export const INTENTS = [
   'order', 'add', 'set_quantity', 'remove', 'swap', 'show_cart', 'clear_cart', 'checkout', 'track', 'cancel_order',
@@ -12,6 +12,8 @@ export const INTENTS = [
 export const InterpretationSchema = z.strictObject({
   intent: z.enum(INTENTS),
   query: z.string().max(80).nullable().describe('Dish words only, e.g. "paneer biryani". Null when no dish or ingredient is named.'),
+  also: z.array(z.strictObject({ query: z.string().max(80), quantity: z.number().int().min(1).max(99).nullable() })).max(5).optional()
+    .describe('Further dishes named in the same message, e.g. "idli" in "masala dosa and 2 idli". query and quantity then describe the first dish only.'),
   cuisine: z.enum(CUISINES).nullable(),
   restaurant_name: z.string().max(80).nullable().describe('Exactly as the user wrote it.'),
   quantity: z.number().int().min(1).max(99).nullable().describe('Only if stated. "for two" is 2.'),
@@ -40,7 +42,8 @@ export class ModelError extends Error {
   constructor(message: string, readonly usage: CallUsage) { super(message); }
 }
 
-export interface Request extends Omit<Interpretation, 'exclude_allergens'> { exclude: HardFacts['exclude'] }
+export interface Wish { query: string; quantity: number | null }
+export interface Request extends Omit<Interpretation, 'exclude_allergens' | 'also'> { exclude: HardFacts['exclude']; also: Wish[] }
 
 /** Combine model output with facts read directly from the text. Text facts win; ungrounded numbers are dropped. */
 export function ground(model: Interpretation, text: string): Request {
@@ -48,13 +51,17 @@ export function ground(model: Interpretation, text: string): Request {
   const number = (n: number | null) => (n !== null && isGrounded(n, text) ? n : null);
   const { exclude_allergens, ...rest } = model;
   const modelTotal = number(model.max_total);
-  const query = model.query && tokens(model.query).every((t) => tokens(text).includes(t)) ? model.query : null;
+  const said = (words: string) => tokens(words).length > 0 && tokens(words).every((t) => tokens(text).includes(t));
+  const query = model.query && said(model.query) ? model.query : null;
+  const also = query ? (model.also ?? []).filter((w) => said(w.query)).map((w) => ({ query: w.query, quantity: number(w.quantity) })) : [];
   return {
     ...rest,
     query,
+    also,
     cuisine: hard.cuisine ?? model.cuisine,
     restaurant_name: hard.restaurantName ?? (model.restaurant_name && text.toLowerCase().includes(model.restaurant_name.toLowerCase()) ? model.restaurant_name : null),
-    quantity: hard.quantity ?? number(model.quantity),
+    // With several dishes a number belongs to one of them, so the message-wide reading is not used.
+    quantity: also.length ? number(model.quantity) : hard.quantity ?? number(model.quantity),
     max_total: hard.maxTotal ?? modelTotal,
     max_total_exclusive: hard.maxTotal !== undefined ? (hard.maxTotalExclusive ?? false) : modelTotal === null ? null : (model.max_total_exclusive ?? false),
     max_eta_minutes: hard.maxEta ?? number(model.max_eta_minutes),
@@ -95,6 +102,10 @@ export function scriptedInterpreter(vocabulary: () => Promise<Set<string>>): Int
         return best.length === 0 || (best.length === 1 && best[0] === 'veg') ? null : best.join(' ');
       };
       let query = dishWords(hard.rest);
+      const wishes = hard.rest.split(/\b(?:and|aur|plus)\b|[,;&+]/u).flatMap((part) => {
+        const dish = dishWords(part);
+        return dish ? [{ query: dish, quantity: readCount(part) }] : [];
+      });
       let target: string | null = null;
       let intent: Interpretation['intent'];
       const has = (re: RegExp) => re.test(t);
@@ -122,9 +133,10 @@ export function scriptedInterpreter(vocabulary: () => Promise<Set<string>>): Int
       else if (criteria) intent = 'order';
       else intent = has(/\b(?:hungry|something|anything|food|eat|lunch|dinner|breakfast|snack|order|nice)\b/) ? 'vague' : 'other';
 
+      const several = (intent === 'order' || intent === 'add') && wishes.length > 1;
       const value: Interpretation = {
-        intent, query, cuisine: hard.cuisine ?? null, restaurant_name: hard.restaurantName ?? null,
-        quantity: hard.quantity ?? null, max_total: hard.maxTotal ?? null, max_total_exclusive: hard.maxTotalExclusive ?? null,
+        intent, query: several ? wishes[0]!.query : query, ...(several ? { also: wishes.slice(1, 6) } : {}), cuisine: hard.cuisine ?? null, restaurant_name: hard.restaurantName ?? null,
+        quantity: several ? wishes[0]!.quantity : hard.quantity ?? null, max_total: hard.maxTotal ?? null, max_total_exclusive: hard.maxTotalExclusive ?? null,
         max_eta_minutes: hard.maxEta ?? null, min_spice: hard.minSpice ?? null, max_spice: hard.maxSpice ?? null,
         less_spicy: hard.lessSpicy, exclude_allergens: hard.exclude, unknown_exclusions: hard.unknownExclusions,
         diet: hard.diet ?? null, target,

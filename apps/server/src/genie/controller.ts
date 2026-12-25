@@ -7,12 +7,14 @@ import {
   type Cart, type CartInput, type ChatEvent, type ChatRequest, type Constraints, type DishSummary, type DisplayedPreview,
   type ErrorBody, type Filters, type Order, type Profile, type SearchData, type ToolInput, type ToolName, type ToolResult, type Usage,
 } from '@twiggy/contracts';
-import { DomainError, normaliseAllergens, stricterDiet, tokens, type Clock, type Identity } from '@twiggy/commerce';
+import { DomainError, matchesQuery, normaliseAllergens, stricterDiet, tokens, type Clock, type Identity } from '@twiggy/commerce';
 import type { Db, Prisma } from '@twiggy/db';
-import { ModelError, ground, type Interpreter, type Request } from './interpreter.ts';
+import { ModelError, ground, type Interpreter, type Request, type Wish } from './interpreter.ts';
 import { asksToDropSafety, isAffirmative, isDecline, readPick } from './text.ts';
 
 const MAX_CALLS = 8;
+/** One cart read, then a search and an add per dish, then the preview: exactly MAX_CALLS. */
+const MAX_WISHES = 3;
 const LEASE_MS = 90_000;
 
 interface Option { dish_id: string; name: string }
@@ -151,7 +153,7 @@ const inr = (n: number) => `₹${n.toLocaleString('en-IN')}`;
 const label = (a: string) => a.replaceAll('_', ' ');
 const declared = (allergens: readonly string[]) => (allergens.length ? `declares ${allergens.map(label).join(', ')}` : 'no declared allergens');
 const describe = (d: DishSummary) => `${d.name} (${inr(d.price)}, spice ${d.spice_level}/5, about ${d.eta_minutes} min, ${declared(d.allergens)})`;
-const limitText = (c: Cart) => `${c.budget.exclusive ? 'under' : 'up to'} ${inr(c.budget.limit)}`;
+const limitText = (c: { budget: Pick<Cart['budget'], 'limit' | 'exclusive'> }) => `${c.budget.exclusive ? 'under' : 'up to'} ${inr(c.budget.limit)}`;
 
 function summarise(tool: ToolName, result: ToolResult<ToolName>): string {
   if (!result.ok) return result.error.message;
@@ -380,6 +382,7 @@ class Turn {
     delete state.carryQuantity;
     delete state.retry;
 
+    if (req.query && req.also.length) return this.orderSeveral(req, limits, cart);
     if (req.restaurant_name) return this.fromRestaurant(req, limits, quantity, cart);
 
     const wanted: Filters = {
@@ -393,21 +396,113 @@ class Turn {
         delete state.constraints.min_spice;
         delete state.constraints.max_spice;
       }
+      const same = req.intent === 'add' && req.query ? cart.items.find((i) => plainName(i.name) === plainName(req.query!)) : undefined;
+      if (same) return this.addAndPreview(same, quantity);
       const { cuisine: _cuisine, ...here } = wanted;
+      const budget = this.budget(limits, cart);
       const menu = await this.must('get_menu', {
-        ...here, restaurant_id: cart.restaurant_id!, max_total: Math.max(0, cart.budget.limit - cart.total), max_total_exclusive: cart.budget.exclusive,
+        ...here, restaurant_id: cart.restaurant_id!, max_total: Math.max(0, budget.limit - cart.total), max_total_exclusive: budget.exclusive,
       });
       const inCart = new Set(cart.items.map((i) => i.dish_id));
       const fits = menu.dishes.filter((d) => d.eligibility.eligible && !inCart.has(d.dish_id)).sort((a, b) => b.rating - a.rating || a.eta_minutes - b.eta_minutes);
       if (fits[0] && (!req.cuisine || menu.cuisine === req.cuisine)) return this.addAndPreview(fits[0], quantity);
-    }
+      const costly = menu.dishes.filter((d) => !inCart.has(d.dish_id) && !d.eligibility.eligible && d.eligibility.reasons.every((r) => r.code === 'OVER_BUDGET'))
+        .sort((a, b) => a.price - b.price)[0];
+      if (costly && req.query) {
+        // The dish is here and safe; only the limit is in the way. Say that, and not "another restaurant".
+        state.retry = req;
+        return this.say(`${this.overLimit(costly.name, cart.total + costly.price * quantity, budget)} Your cart is unchanged.`);
+      }    }
     const found = await this.must('search_restaurants', wanted);
     const dishes = flatten(found);
-    if (dishes[0]) return this.addAndPreview(dishes[0], quantity, dishes.slice(1, 3));
+    if (dishes[0]) return this.addAndPreview(dishes[0], quantity);
     return this.alternatives(req, wanted, found, quantity);
   }
 
-  private async addAndPreview(dish: DishSummary | Option, quantity: number, others: DishSummary[] = []): Promise<void> {
+  /** A limit in this message counts at once; the cart learns it only when the write succeeds. */
+  private budget(limits: Constraints, cart: Cart): Pick<Cart['budget'], 'limit' | 'exclusive'> {
+    return limits.max_total === undefined ? cart.budget : { limit: limits.max_total, exclusive: limits.max_total_exclusive ?? false };
+  }
+  private overLimit(name: string, total: number, budget: Pick<Cart['budget'], 'limit' | 'exclusive'>) {
+    return `${name} would bring the total to ${inr(total)}, but your limit is ${limitText({ budget })}. Say "raise the limit to ${Math.ceil(total / 100) * 100}" to add it.`;
+  }
+
+  /** Several dishes in one message. All must come from one restaurant, so choose the one that covers most of them. */
+  private async orderSeveral(req: Request, limits: Constraints, cart: Cart): Promise<void> {
+    const all: Wish[] = [{ query: req.query!, quantity: req.quantity }, ...req.also];
+    const wishes = all.slice(0, MAX_WISHES);
+    const later = all.slice(MAX_WISHES).map((w) => w.query);
+    const filters = this.filters(limits);
+    const options = new Map<string, { name: string; dishes: Map<Wish, DishSummary[]> }>();
+    const note = (id: string, name: string, wish: Wish, dishes: DishSummary[]) => {
+      if (!dishes.length) return;
+      const place = options.get(id) ?? { name, dishes: new Map<Wish, DishSummary[]>() };
+      place.dishes.set(wish, dishes);
+      options.set(id, place);
+    };
+
+    let fixed = cart.items.length ? { id: cart.restaurant_id!, name: cart.restaurant_name! } : null;
+    if (req.restaurant_name && req.restaurant_name.toLowerCase() !== fixed?.name.toLowerCase()) {
+      if (fixed) return this.say(`Your cart is from ${fixed.name}, and one order covers one restaurant. Say "clear my cart" first to order from ${req.restaurant_name}.`);
+      const found = await this.must('search_restaurants', { ...filters, query: req.restaurant_name });
+      const exact = found.restaurants.find((r) => r.is_open && r.name.toLowerCase() === req.restaurant_name!.toLowerCase());
+      if (!exact) return this.ask(`I can't find an open restaurant called "${req.restaurant_name}" in ${this.profile.city}. Which restaurant would you like instead?`, 'restaurant');
+      fixed = { id: exact.restaurant_id, name: exact.name };
+    }
+    if (fixed) {
+      const menu = await this.must('get_menu', { ...filters, restaurant_id: fixed.id, limit: 50 });
+      for (const w of wishes) {
+        note(fixed.id, fixed.name, w, menu.dishes.filter((d) => matchesQuery(w.query, d.name, '') && d.eligibility.reasons.every((r) => r.code === 'OVER_BUDGET'))
+          .map(({ eligibility: _e, ...d }) => d).sort((a, b) => b.rating - a.rating || a.price - b.price));
+      }
+    } else {
+      for (const w of wishes) {
+        const found = await this.must('search_restaurants', { ...filters, query: w.query, quantity: w.quantity ?? 1, limit: 50 });
+        for (const r of found.restaurants) if (r.is_open) note(r.restaurant_id, r.name, w, r.matching_dishes);
+      }
+    }
+
+    const cost = (dishes: Map<Wish, DishSummary>) => [...dishes].reduce((n, [w, d]) => n + d.price * (w.quantity ?? 1), 0);
+    const room = this.budget(limits, cart).limit - cart.total;
+    const plans = [...options.values()].map((place) => {
+      const best = new Map([...place.dishes].map(([w, dishes]) => [w, dishes[0]!] as const));
+      const cheapest = new Map([...place.dishes].map(([w, dishes]) => [w, dishes.reduce((a, b) => (b.price < a.price ? b : a))] as const));
+      const pick = cost(best) <= room ? best : cheapest;
+      return { name: place.name, pick, fits: cost(pick) <= room };
+    }).sort((a, b) => b.pick.size - a.pick.size || Number(b.fits) - Number(a.fits));
+    const plan = plans[0];
+    const list = (names: string[]) => names.join(' or ');
+    if (!plan) {
+      const where = fixed ? `${fixed.name}` : this.profile.city;
+      return this.say(`I couldn't find ${list(wishes.map((w) => w.query))} in ${where} within your diet, exclusions and limits. Open the menu to see what fits, or name another dish.`);
+    }
+
+    const added: string[] = [];
+    const trouble: string[] = [];
+    let latest = cart;
+    for (const w of wishes) {
+      const dish = plan.pick.get(w);
+      if (!dish) continue;
+      const quantity = w.quantity ?? 1;
+      const r = await this.call('add_to_cart', { dish_id: dish.dish_id, quantity, constraints: this.forCart(limits) });
+      if (r.ok) {
+        latest = r.data;
+        added.push(`${quantity} × ${dish.name}`);
+        this.emit({ type: 'cart', cart: latest });
+      } else if (r.error.code === 'OVER_BUDGET') {
+        // "Raise the limit" then adds only what is still missing.
+        this.state.retry ??= { ...req, intent: 'add', query: w.query, quantity: w.quantity, also: [], restaurant_name: null };
+        trouble.push(this.overLimit(dish.name, Number(r.error.details?.projected_total), this.budget(limits, latest)));
+      } else trouble.push(r.error.message);
+    }
+    const missing = wishes.filter((w) => !plan.pick.has(w)).map((w) => w.query);
+    if (missing.length) trouble.push(`${plan.name} has no ${list(missing)} that fits, and one order covers one restaurant.`);
+    if (later.length) trouble.push(`I add up to ${MAX_WISHES} dishes at a time, so ask me again for ${list(later)}.`);
+    if (!added.length) return this.say(trouble.join(' '));
+    return this.checkout([`Added ${added.join(', ')}.`, ...trouble].join(' '));
+  }
+
+  private async addAndPreview(dish: DishSummary | Option, quantity: number): Promise<void> {
     const r = await this.call('add_to_cart', { dish_id: dish.dish_id, quantity, constraints: this.forCart(this.state.constraints) });
     if (!r.ok) {
       if (r.error.code === 'RESTAURANT_CONFLICT') {
@@ -417,8 +512,7 @@ class Turn {
       return this.say(`${r.error.message} Your cart is unchanged. Would you like something else or a different limit?`);
     }
     this.emit({ type: 'cart', cart: r.data });
-    const more = others.length ? ` ${others.length} more ${others.length === 1 ? 'match' : 'matches'} if you want a change.` : '';
-    return this.checkout('price' in dish ? `I picked ${dish.name}.${more}` : `Added ${quantity} × ${dish.name}.`);
+    return this.checkout(`Added ${quantity} × ${dish.name}.`);
   }
 
   private async fromRestaurant(req: Request, limits: Constraints, quantity: number, cart: Cart): Promise<void> {
@@ -437,7 +531,7 @@ class Turn {
         this.state.offer = { type: 'replace_cart', dish_id: options[0]!.dish_id, name: options[0]!.name, quantity };
         return this.say(`Your cart is from ${cart.restaurant_name}. Shall I replace it with ${describe(options[0]!)} from ${exact.name}?`);
       }
-      return this.addAndPreview(options[0]!, quantity, options.slice(1, 3));
+      return this.addAndPreview(options[0]!, quantity);
     }
     if (found.excluded.length && !found.restaurants.length) {
       return this.ask(`${name} has nothing that fits. ${this.why(found, quantity)} Which would you like to change, or shall I look elsewhere?`, 'restaurant');
@@ -674,6 +768,8 @@ class Turn {
 }
 
 /** Best dish of each restaurant first (already ranked by the server), then the rest. */
+const SIZES = /\((?:regular|combo|special|large|coastal)\)/i;
+const plainName = (name: string) => tokens(name.replace(SIZES, '')).join(' ');
 function flatten(data: SearchData): DishSummary[] {
   const open = data.restaurants.filter((r) => r.is_open);
   return [...open.flatMap((r) => r.matching_dishes.slice(0, 1)), ...open.flatMap((r) => r.matching_dishes.slice(1))];

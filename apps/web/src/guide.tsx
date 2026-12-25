@@ -30,7 +30,7 @@ function guidance(a: Activity, cart: Cart | null, order: OrderStatus | null): st
   switch (a.phase) {
     case 'working': return a.doing ? `${a.doing}…` : 'Let me think…';
     case 'choose': return 'No exact match, but these fit. Press Choose on one.';
-    case 'approve': return 'Happy with the bill? Press Confirm order, or tell me what to change.';
+    case 'approve': return 'All good? Press Confirm order, or add more dishes.';
     case 'approve_again': return 'This is a big order, so I need one more yes. Nothing is ordered yet.';
     case 'stale': return 'That bill is out of date. Get a new preview when you are ready.';
     case 'problem': return 'Something went wrong. Look in the chat, then try again.';
@@ -38,7 +38,7 @@ function guidance(a: Activity, cart: Cart | null, order: OrderStatus | null): st
     case 'answer': if (!cart?.items.length) return 'Over to you. What do you think?'; break;
     case 'start': break;
   }
-  return cart?.items.length ? 'Your dishes are on my counter. Shall we look at the bill?' : `${greeting()} Your wish?`;
+  return cart?.items.length ? 'Your dishes are on my counter. Anything else?' : `${greeting()} Your wish?`;
 }
 const moodOf = (phase: Phase, order: OrderStatus | null): Mood =>
   (phase === 'working' ? 'thinking' : phase === 'problem' ? 'worried' : phase === 'tracking' && order !== 'CANCELLED' ? 'happy' : phase === 'start' ? 'idle' : 'talking');
@@ -76,6 +76,12 @@ export function Guide({ activity, cart, tracked, tracking, wide, onWide, onClose
 
   return (
     <section className={`stage${tracked ? ' tracking' : ''}${wide ? ' wide' : ''}`} aria-label="Genie guide">
+      <div className={tracked ? 'sr' : 'bubble'} key={text}>
+        <p>{text}</p>
+        {starting && !tracked && !cart?.items.length && (
+          <button className="link" onClick={() => setTour(tour >= TOUR.length - 1 ? -1 : tour + 1)}>{tour < 0 ? 'How it works' : tour < TOUR.length - 1 ? 'Next' : 'Got it'}</button>
+        )}
+      </div>
       <div className="hole" data-stage="">
         {trip && (
           <div className="map-tools" role="group" aria-label="Map controls">
@@ -91,12 +97,6 @@ export function Guide({ activity, cart, tracked, tracking, wide, onWide, onClose
             <button onClick={onClose}>Close map</button>
           </div>
         )}
-        <div className="bubble" key={text}>
-          <p>{text}</p>
-          {starting && !tracked && !cart?.items.length && (
-            <button className="link" onClick={() => setTour(tour >= TOUR.length - 1 ? -1 : tour + 1)}>{tour < 0 ? 'How it works' : tour < TOUR.length - 1 ? 'Next' : 'Got it'}</button>
-          )}
-        </div>
       </div>
       {tracked && <TripPanel order={tracked} tracking={tracking} />}
     </section>

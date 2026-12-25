@@ -146,6 +146,13 @@ export function readHardFacts(original: string): HardFacts {
   return { ...facts, exclude: [...exclude], unknownExclusions: [...unknown], rest: text };
 }
 
+/** The count in one part of a list, such as "2 butter naan". */
+export function readCount(part: string): number | null {
+  const m = new RegExp(`\\b(${NUM})\\s+\\p{L}{3,}`, 'u').exec(part);
+  const n = m ? toNumber(m[1]!) : NaN;
+  return n >= 1 && n <= 99 ? n : null;
+}
+
 /* ---------- approval ---------- */
 
 const words = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean);

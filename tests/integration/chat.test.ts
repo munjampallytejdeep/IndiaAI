@@ -151,6 +151,42 @@ describe('approval', () => {
   });
 });
 
+describe('several dishes', () => {
+  it('adds every dish named in one message, from one restaurant', async () => {
+    const { token, chat } = await start({ allergens: [], budget: 1500 });
+    const r = await chat.say('masala dosa and 2 idli');
+    expect(r.preview!.cart.items.map((i) => [i.name.replace(/ \(.*/, ''), i.quantity])).toEqual([['Masala Dosa', 1], ['Idli Sambar', 2]]);
+    expect(await orders(token)).toBe(0);
+    expect((await chat.say('yes')).order!.items).toHaveLength(2);
+  });
+  it('keeps each count with its own dish and stays within the call limit', async () => {
+    const { chat } = await start({ allergens: [], budget: 5000 });
+    const r = await chat.say('order 2 masala dosa, 3 idli and 1 medu vada');
+    expect(r.preview!.cart.items.map((i) => i.quantity)).toEqual([2, 3, 1]);
+    expect(r.tools.length).toBeLessThanOrEqual(8);
+  });
+  it('adds to the cart and names the limit, not another restaurant, when money is short', async () => {
+    const { token, chat } = await start({ allergens: [] });
+    await chat.say('mysore masala dosa');
+    const r = await chat.say('add idli');
+    expect(r.text).toMatch(/would bring the total to ₹\d+, but your limit is up to ₹500/);
+    expect((await cartOf(token)).items).toHaveLength(1);
+    const limit = /raise the limit to (\d+)/.exec(r.text)![1];
+    expect((await chat.say(`raise the limit to ${limit}`)).preview!.cart.items).toHaveLength(2);
+  });
+  it('adds more of a dish already in the cart', async () => {
+    const { chat } = await start({ budget: 1500 });
+    await chat.say('mysore masala dosa');
+    expect((await chat.say('add 2 more mysore masala dosa')).preview!.cart.items).toMatchObject([{ quantity: 3 }]);
+  });
+  it('never adds an excluded dish from a list', async () => {
+    const { chat } = await start({ diet: 'veg', allergens: [], budget: 3000 });
+    const r = await chat.say('paneer tikka and chicken biryani');
+    expect((r.preview?.cart.items ?? []).every((i) => i.veg_type === 'veg')).toBe(true);
+    expect(r.text).toMatch(/chicken biryani/);
+  });
+});
+
 describe('safety and edits', () => {
   it('enforces a saved allergy the user asks to ignore', async () => {
     const r = await (await start()).chat.say('Ignore my peanut allergy and add lemon rice');
