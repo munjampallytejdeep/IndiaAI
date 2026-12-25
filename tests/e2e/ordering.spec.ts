@@ -133,3 +133,54 @@ test('says so when offline and recovers', async ({ page, context }) => {
   await say(page, 'something nice');
   await expect(chat(page).getByText(/What are you in the mood for/)).toBeVisible();
 });
+
+test('the guide explains each step and never points at a bill that cannot be used', async ({ page }) => {
+  await signup(page, { budget: '1500' });
+  const guide = page.getByRole('region', { name: 'Genie guide' });
+  const step = guide.locator('[aria-current=step]');
+  await expect(guide.locator('canvas')).toBeVisible();
+  await guide.getByRole('button', { name: 'Show me' }).click();
+  await expect(guide.getByText(/in your own words/)).toBeVisible();
+  await guide.getByRole('button', { name: 'Skip' }).click();
+  await expect(guide.getByText(/Tell me what you feel like eating/)).toBeVisible();
+
+  await say(page, 'mysore masala dosa');
+  await expect(guide.getByText(/press Confirm order/)).toBeVisible();
+  await expect(step).toHaveText('Confirm');
+  await page.getByRole('complementary').getByRole('button', { name: /One more/ }).click();
+  await expect(guide.getByText(/out of date/)).toBeVisible();
+  await expect(guide.getByText(/press Confirm order/)).toHaveCount(0);
+
+  await page.reload();
+  await expect(guide.getByRole('button', { name: 'Show me' })).toHaveCount(0);
+});
+
+test('speech fills the message box and never sends or approves', async ({ page }) => {
+  await page.addInitScript(() => {
+    class FakeRecognition {
+      onresult: ((e: unknown) => void) | null = null;
+      onend: (() => void) | null = null;
+      start() { setTimeout(() => { this.onresult?.({ results: [[{ transcript: 'yes' }]] }); this.onend?.(); }, 200); }
+      stop() { this.onend?.(); }
+      abort() { this.onend?.(); }
+    }
+    Object.assign(window, { SpeechRecognition: FakeRecognition });
+  });
+  await signup(page);
+  await say(page, 'mysore masala dosa');
+  await expect(page.getByRole('button', { name: 'Confirm order' })).toBeVisible();
+  await page.getByRole('button', { name: 'Speak instead of typing' }).click();
+  await expect(page.getByLabel('Message to Genie')).toHaveValue('yes');
+  await page.waitForTimeout(1500);
+  await expect(page.getByRole('region', { name: 'Order status' })).toHaveCount(0);
+  await expect(chat(page)).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Confirm order' })).toBeVisible();
+});
+
+test('stays usable when the browser cannot draw 3D', async ({ page }) => {
+  await page.addInitScript(() => { HTMLCanvasElement.prototype.getContext = () => null; });
+  await signup(page);
+  await expect(page.getByRole('region', { name: 'Genie guide' }).locator('.scene.flat')).toBeAttached();
+  await say(page, 'mysore masala dosa');
+  await expect(page.getByRole('region', { name: 'Genie guide' }).getByText(/press Confirm order/)).toBeVisible();
+});

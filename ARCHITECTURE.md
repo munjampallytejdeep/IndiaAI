@@ -129,4 +129,4 @@ The implementation follows the contracts above. These points add detail or diffe
 | Extra endpoints | DELETE /api/cart, GET /api/chat/latest and GET /api/meta support the UI |
 | Extra error codes | CITY_MISMATCH, OVER_PRICE, SPICE_MISMATCH, UNKNOWN_ALLERGEN, CONSTRAINT_RELAXATION and ALREADY_USED |
 | Order events | The SSE endpoint polls the event table each second. This is simple and works across processes, at the cost of one small query per open stream |
-| Not built | Usual-order suggestions, voice, shared carts, and a separate database role for the worker, which runs in the app process |
+| Not built | Usual-order suggestions, shared carts, and a separate database role for the worker, which runs in the app process |

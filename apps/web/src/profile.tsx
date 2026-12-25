@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { ALLERGENS, CITIES, DIETS, type City, type Diet, type Profile } from '@twiggy/contracts';
 import { ApiError, api, type Meta } from './api.ts';
+import { Greeter } from './guide.tsx';
 
 export const DIET_LABEL: Record<Diet, string> = { veg: 'Vegetarian', jain: 'Jain', eggetarian: 'Eggetarian', nonveg: 'Non-vegetarian' };
 export const allergenLabel = (a: string) => (a === 'tree_nut' ? 'tree nuts' : a);
@@ -80,6 +81,8 @@ export function AuthPage({ meta, onReady }: { meta: Meta | null; onReady: (p: Pr
   });
   return (
     <main className="auth">
+      <Greeter text={mode === 'login' ? "Namaste! I'm Genie. Log in and tell me what you feel like eating." : 'Tell me about your diet and allergies once. I will remember them every time.'} />
+      <div className="auth-form">
       <h1>Twiggy Genie</h1>
       <p>Tell Genie what you feel like eating. It finds dishes that fit your diet, allergies and budget, and orders only after you approve.</p>
       <form className="card" onSubmit={onSubmit} key={mode}>
@@ -96,6 +99,7 @@ export function AuthPage({ meta, onReady }: { meta: Meta | null; onReady: (p: Pr
         </button>
       </form>
       <p className="hint">This is a demo. Orders are simulated and no food is delivered.</p>
+      </div>
     </main>
   );
 }

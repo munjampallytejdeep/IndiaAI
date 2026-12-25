@@ -98,7 +98,7 @@ Local results, 25 December 2026, Windows 11, Node 26.10, PostgreSQL 18.4:
 | --- | --- |
 | Types and lint | Clean |
 | Unit and integration tests | 150 of 150 passed, on real PostgreSQL and HTTP |
-| Browser tests, including a server restart mid-order | 7 of 7 passed |
+| Browser tests, including a server restart mid-order, the guide, voice input and no-3D fallback | 10 of 10 passed |
 | SDK client journey, `test:mcp` | 7 of 7 passed |
 | MCP Inspector 2.13.0 (CLI mode) | 8 tools, 8 input and 8 output schemas; D0010 `ALLERGEN_BLOCKED`, D0002 `DIET_BLOCKED`, D0001 ₹343 |
 | Gemini adapter | Request and response handling tested against a stubbed network only |
@@ -147,5 +147,7 @@ One long-running container serves the UI, API, MCP and the order simulator. It n
 - Orders, addresses and couriers are simulated. The status timeline runs in 135 seconds whatever the displayed ETA.
 - Allergen data is what the catalogue declares. It says nothing about cross-contact.
 - Allergens outside the seven catalogue values cannot be checked. Genie says so and asks how to continue.
-- Usual-order suggestions, voice and shared carts are not built. Common Hinglish phrases are covered by tests; wider coverage depends on the live model.
+- The 3D genie, counter and scooter are decoration drawn from primitives in [scene.ts](apps/web/src/scene.ts). The genie's guidance is fixed text chosen from real tool results, not model output. The page works the same without WebGL, and the scene stays still when the system asks for reduced motion.
+- Voice is optional and uses the browser's own speech features, so some browsers send microphone audio to their vendor. Speech only fills the message box; the customer still presses Send. It was tested with a stand-in recogniser, not a real microphone.
+- Usual-order suggestions and shared carts are not built. Common Hinglish phrases are covered by tests; wider coverage depends on the live model.
 - `npm audit` reports four high advisories in the Prisma CLI's own dependencies (`effect`, `mysql2`). The CLI runs migrations only and handles no user input. The offered fix is Prisma 8, which had no matching `@prisma/client` release at build time.

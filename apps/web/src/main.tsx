@@ -1,10 +1,17 @@
 import { StrictMode, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { Cart, Profile } from '@twiggy/contracts';
+import type { Cart, Order, Profile } from '@twiggy/contracts';
 import { ApiError, api, type Meta } from './api.ts';
 import { CartPanel, inr } from './cart.tsx';
 import { Chat } from './chat.tsx';
 import { AuthPage, DIET_LABEL, ProfileEditor, allergenLabel } from './profile.tsx';
+import { Guide, type Activity } from './guide.tsx';
+import { canSpeak, useVoice } from './voice.ts';
+import '@fontsource/baloo-2/500.css';
+import '@fontsource/baloo-2/700.css';
+import '@fontsource/mukta/400.css';
+import '@fontsource/mukta/600.css';
+import '@fontsource/mukta/700.css';
 import './style.css';
 
 function App() {
@@ -21,8 +28,8 @@ function App() {
   }, []);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- initial fetch
   useEffect(load, [load]);
-  if (failure) return <main className="auth"><h1>Twiggy Genie</h1><p className="error" role="alert">{failure}</p><button className="primary" onClick={load}>Try again</button></main>;
-  if (profile === undefined) return <main className="auth"><p>Loading…</p></main>;
+  if (failure) return <main className="plain"><h1>Twiggy Genie</h1><p className="error" role="alert">{failure}</p><button className="primary" onClick={load}>Try again</button></main>;
+  if (profile === undefined) return <main className="plain"><p>Loading…</p></main>;
   if (profile === null) return <AuthPage meta={meta} onReady={setProfile} />;
   return <Shop profile={profile} setProfile={setProfile} meta={meta} />;
 }
@@ -30,6 +37,13 @@ function App() {
 function Shop({ profile, setProfile, meta }: { profile: Profile; setProfile: (p: Profile | null) => void; meta: Meta | null }) {
   const [cart, setCart] = useState<Cart | null>(null);
   const [busy, setBusy] = useState(false);
+  const [activity, setActivity] = useState<Activity>({ phase: 'start' });
+  const [order, setOrder] = useState<Order | null>(null);
+  const [draft, setDraft] = useState('');
+  const voice = useVoice(setDraft);
+  // Several past orders can be on screen; the scene follows the newest.
+  const onOrder = useCallback((next: Order) => setOrder((old) => (old && old.created_at > next.created_at ? old : next)), []);
+  const tracked = activity.phase === 'tracking' || !cart?.items.length ? order?.status ?? null : null;
   const checkout = useRef(() => {});
   const cartDialog = useRef<HTMLDialogElement>(null);
   const profileDialog = useRef<HTMLDialogElement>(null);
@@ -43,7 +57,7 @@ function Shop({ profile, setProfile, meta }: { profile: Profile; setProfile: (p:
     <div className="shop">
       <header>
         <h1>Twiggy Genie</h1>
-        <button className="link light" onClick={() => void api.logout().catch(() => {}).then(() => setProfile(null))}>Log out</button>
+        <button className="link" onClick={() => void api.logout().catch(() => {}).then(() => setProfile(null))}>Log out</button>
       </header>
       <div className="prefs" aria-label="Your preferences">
         <span>{profile.city}</span><span>{DIET_LABEL[profile.diet]}</span>
@@ -54,8 +68,13 @@ function Shop({ profile, setProfile, meta }: { profile: Profile; setProfile: (p:
         {meta && !meta.model.ready && <span className="tag">Chat model not configured</span>}
       </div>
       <main className="columns">
-        <Chat cart={cart} onCart={onCart} busy={busy} setBusy={setBusy} checkoutRef={checkout} />
-        <aside aria-label="Cart"><h2>Your cart</h2>{panel}</aside>
+        <div className="left">
+          <Guide activity={activity} cart={cart} order={tracked} listening={voice.listening}
+            controls={canSpeak && <button aria-pressed={voice.aloud} onClick={voice.toggleAloud}>Read aloud</button>} />
+          <aside aria-label="Cart"><h2>Your cart</h2>{panel}</aside>
+        </div>
+        <Chat cart={cart} onCart={onCart} busy={busy} setBusy={setBusy} checkoutRef={checkout} activity={activity} onActivity={setActivity}
+          onOrder={onOrder} draft={draft} setDraft={setDraft} voice={voice} />
       </main>
       <button className="cart-button primary" onClick={() => cartDialog.current?.showModal()}>Cart, {count} {count === 1 ? 'item' : 'items'}, {inr(cart?.total ?? 0)}</button>
       <dialog ref={cartDialog} className="drawer" aria-labelledby="drawer-title">

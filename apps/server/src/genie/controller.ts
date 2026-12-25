@@ -619,9 +619,10 @@ class Turn {
     const r = await this.call('preview_order', {});
     if (!r.ok) return this.say(`${lead} ${r.error.message}`.trim());
     const { cart } = r.data;
-    this.show(r.data, 1, r.data.requires_extra_confirmation);
     const extra = r.data.requires_extra_confirmation ? ` Because it is above ${inr(HIGH_VALUE_THRESHOLD)}, I will ask you to confirm twice.` : '';
     this.say(`${lead} Your order: ${this.lines(cart)} from ${cart.restaurant_name}, ${inr(cart.total)}, about ${cart.eta_minutes} min to ${cart.delivery_city}.${extra} Shall I place it?`.trim());
+    // The explanation comes first, then the card to act on.
+    this.show(r.data, 1, r.data.requires_extra_confirmation);
   }
 
   /** The only path to place_order. Reached from a clean yes or the confirm button, never from model output. */
@@ -639,8 +640,8 @@ class Turn {
     if (r.ok && 'order_id' in r.data) return this.placed(r.data);
     if (r.ok) {
       const challenge = r.data as Exclude<typeof r.data, Order>;
-      this.show(challenge, 2, true);
-      return this.say(`Nothing is ordered yet. This order is ${inr(challenge.cart.total)}, above ${inr(HIGH_VALUE_THRESHOLD)}. Please confirm once more to place it.`);
+      this.say(`Nothing is ordered yet. This order is ${inr(challenge.cart.total)}, above ${inr(HIGH_VALUE_THRESHOLD)}. Please confirm once more to place it.`);
+      return this.show(challenge, 2, true);
     }
     const { code, details, message } = r.error;
     if (code === 'ALREADY_USED' && typeof details?.order_id === 'string') return this.placed(await this.must('track_order', { order_id: details.order_id }));

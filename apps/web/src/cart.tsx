@@ -93,12 +93,13 @@ const STEPS: [OrderStatus, string][] = [
 ];
 const finished = (s: OrderStatus) => s === 'DELIVERED' || s === 'CANCELLED';
 
-export function OrderCard({ initial }: { initial: Order }) {
+export function OrderCard({ initial, onStatus }: { initial: Order; onStatus?: (o: Order) => void }) {
   const [order, setOrder] = useState(initial);
   const [error, setError] = useState('');
   const [live, setLive] = useState(true);
   const id = initial.order_id;
   const done = finished(order.status);
+  useEffect(() => { onStatus?.(order); }, [order, onStatus]);
 
   useEffect(() => {
     if (done) return;
