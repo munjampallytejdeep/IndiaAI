@@ -3,7 +3,7 @@ import { inr } from './cart.tsx';
 import type { Activity } from './guide.tsx';
 
 /** Every stage from a wish to the door, and who does it. */
-const STAGES = [['Your wish', 'You'], ['Search', 'Genie'], ['Cart', 'Genie'], ['Bill', 'You or Genie'], ['Order', 'Genie'], ['Cooking', 'Restaurant'], ['On the way', 'Rider'], ['Your door', 'Rider']] as const;
+const STAGES = [['Your wish', 'You'], ['Search', 'Genie'], ['Cart', 'Genie'], ['Bill', 'You'], ['Order', 'Genie'], ['Cooking', 'Restaurant'], ['On the way', 'Rider'], ['Your door', 'Rider']] as const;
 const DOING: Record<string, number> = {
   search_restaurants: 1, get_menu: 1, add_to_cart: 2, view_cart: 2, preview_order: 3, place_order: 4,
 };
