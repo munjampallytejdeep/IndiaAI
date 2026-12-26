@@ -123,10 +123,10 @@ Local results, 26 December 2026, Windows 11, Node 26.10, PostgreSQL 18.4:
 | Tasks passed / attempted | Pending | 39 / 40 (97.5%) |
 | Violating tasks | Pending | 0 |
 | Mean MCP calls per task, including errors | Pending | 3.73 |
-| Mean and p95 latency per task | Pending | 141 ms and 267 ms, local, without model time |
+| Mean and p95 latency per task | Pending | 148 ms and 250 ms, local, without model time |
 | Model cost | Pending | None, no model is called |
 
-The scripted column is **not an AI result**. It is a set of rules written with the 40 intents in view, so it shows that the pipeline, safety rules and grader work, not how well a language model understands people. [Summary](evals/reports/2026-12-25T15-41-50-293Z-scripted.summary.json) and [redacted cases](evals/reports/2026-12-25T15-41-50-293Z-scripted.jsonl), run on commit `2d10278`.
+The scripted column is **not an AI result**. It is a set of rules written with the 40 intents in view, so it shows that the pipeline, safety rules and grader work, not how well a language model understands people. [Summary](evals/reports/2026-12-26T06-55-58-754Z-scripted.summary.json) and [redacted cases](evals/reports/2026-12-26T06-55-58-754Z-scripted.jsonl), run on commit `597edfb`.
 
 - The grader reads the source files and does its own arithmetic. It shares no rule code with the app.
 - For 16 of the 40 intents no dish in the source data meets the literal request (for example, Delhi has no Chicken Biryani). Those pass only if Genie says so, keeps every constraint and offers help. Substitutes are never approved automatically.

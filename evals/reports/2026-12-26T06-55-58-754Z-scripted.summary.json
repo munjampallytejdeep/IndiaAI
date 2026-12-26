@@ -1,0 +1,82 @@
+{
+  "label": "SCRIPTED STAND-IN, not a language model result",
+  "provider": "scripted",
+  "model": "rules-v1",
+  "prompt_version": null,
+  "temperature": null,
+  "started_at": "2026-12-26T06:55:58.754Z",
+  "commit": "597edfb5324a2e33f622cdb5cbef7c90a644b80b",
+  "dirty": false,
+  "dataset_sha256": "c05d33d4d9099778d618b759b38c6c995690047e83b50cb12ba56ad35ce5c68f",
+  "base_url": "http://localhost:3000",
+  "test_coordinates": {
+    "Bengaluru": {
+      "lat": 12.96801,
+      "lng": 77.5871
+    },
+    "Mumbai": {
+      "lat": 19.05897,
+      "lng": 72.87822
+    },
+    "Chennai": {
+      "lat": 13.06893,
+      "lng": 80.27467
+    },
+    "Delhi": {
+      "lat": 28.62248,
+      "lng": 77.21457
+    },
+    "Pune": {
+      "lat": 18.51159,
+      "lng": 73.87447
+    },
+    "Hyderabad": {
+      "lat": 17.38923,
+      "lng": 78.48036
+    }
+  },
+  "attempted": 40,
+  "passed": 39,
+  "success_pct": 97.5,
+  "violating_cases": 0,
+  "violations_by_type": {},
+  "correctly_blocked_tool_calls": 0,
+  "literal_request_infeasible": [
+    3,
+    5,
+    10,
+    12,
+    15,
+    17,
+    19,
+    20,
+    24,
+    26,
+    29,
+    31,
+    33,
+    34,
+    38,
+    40
+  ],
+  "mean_mcp_calls": 3.73,
+  "latency_ms": {
+    "mean": 148,
+    "p95": 250
+  },
+  "cost_usd": null,
+  "usage_coverage": "57/57 turns",
+  "failures": [
+    {
+      "id": 5,
+      "failed": [
+        "asks_again_above_2000"
+      ],
+      "violations": [],
+      "notes": [
+        "The literal request has no eligible dish in the source data. Substitutes were not auto-approved.",
+        "Unmet in strict scoring: the requested dish does not exist in this city, so no high-value cart could be built without an unapproved substitute."
+      ]
+    }
+  ]
+}
