@@ -60,7 +60,7 @@ export class Identity {
       const user = await this.db.user.create({
         data: {
           email: s.email, passwordHash,
-          profile: { create: { diet: s.diet, allergens, city: s.city, address: s.address, lat: s.lat, lng: s.lng, budgetPaise: toPaise(s.budget) } },
+          profile: { create: { diet: s.diet, allergens, city: s.city, address: s.address, lat: s.lat, lng: s.lng, budgetPaise: toPaise(s.budget), autoOrder: s.auto_order } },
           cart: { create: {} },
         },
       });
@@ -107,7 +107,7 @@ export class Identity {
     if (!p) throw new DomainError('NOT_FOUND', 'Profile not found.');
     return {
       version: p.version, diet: p.diet as Diet, allergens: p.allergens as Profile['allergens'], city: p.city as City,
-      budget: toRupees(p.budgetPaise), address: p.address, lat: p.lat, lng: p.lng,
+      budget: toRupees(p.budgetPaise), address: p.address, lat: p.lat, lng: p.lng, auto_order: p.autoOrder,
     };
   }
 
@@ -120,14 +120,16 @@ export class Identity {
         throw new DomainError('INVALID_INPUT', 'Changing city needs a new address and map pin.', { field: 'address' });
       }
       if (moved) await this.assertNearCity({ lat: patch.lat ?? p.lat, lng: patch.lng ?? p.lng }, (patch.city ?? p.city) as City);
-      const { budget, allergens, ...rest } = patch;
+      const { budget, allergens, auto_order, ...rest } = patch;
       await tx.profile.update({
         where: { userId },
         data: {
           ...rest,
           ...(budget === undefined ? {} : { budgetPaise: toPaise(budget) }),
           ...(allergens === undefined ? {} : { allergens: normaliseAllergens(allergens) }),
-          version: { increment: 1 },
+          ...(auto_order === undefined ? {} : { autoOrder: auto_order }),
+          // The version guards the food rules and the address of a bill. Auto-order is read afresh on every turn instead.
+          ...(Object.keys(patch).every((k) => k === 'auto_order') ? {} : { version: { increment: 1 } }),
         },
       });
     });

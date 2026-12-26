@@ -16,6 +16,8 @@ const MAX_CALLS = 8;
 /** One cart read, then a search and an add per dish, then the preview: exactly MAX_CALLS. */
 const MAX_WISHES = 3;
 const LEASE_MS = 90_000;
+/** How long an Auto-order bill stays on screen, with a Stop button, before it may be placed. */
+const AUTO_SECONDS = 6;
 
 interface Option { dish_id: string; name: string }
 type Offer =
@@ -25,7 +27,7 @@ type Offer =
 interface State {
   constraints: Constraints;
   /** Set only by tool results. The confirmation token is encrypted and never leaves the server. */
-  pending?: { token: string; preview: DisplayedPreview };
+  pending?: { token: string; preview: DisplayedPreview; auto_from?: string };
   offer?: Offer;
   /** Request to repeat if the user changes a limit. */
   retry?: Request;
@@ -105,7 +107,7 @@ export class Genie {
           await client.connect(transport);
           await new Turn(client, state, await identity.profile(begun.userId), interpreter, usage, emit, {
             seal: (t) => this.seal(t), open: (t) => this.open(t),
-          }).handle(input);
+          }, this.deps.clock).handle(input);
         } finally {
           await client.close();
         }
@@ -182,6 +184,7 @@ class Turn {
     private readonly usage: Usage,
     private readonly emit: Emit,
     private readonly vault: { seal(t: string): string; open(t: string): string },
+    private readonly clock: Clock,
   ) {}
 
   private say(text: string) { this.emit({ type: 'text', text }); }
@@ -238,7 +241,16 @@ class Turn {
         if (pending) state.pending = pending;
         return this.say('That preview is out of date, so I did nothing. Say "checkout" for a new one.');
       }
-      return input.action.type === 'confirm' ? this.place(pending) : this.declined();
+      if (input.action.type === 'decline') return this.declined();
+      // The end of a countdown is not a yes. It counts only for a bill this server marked, after its
+      // full time on screen, and while the customer still has Auto-order on.
+      if (input.action.type === 'auto' && !(pending.auto_from && this.profile.auto_order && this.clock.now() >= new Date(pending.auto_from))) {
+        const { auto_seconds: _auto, ...preview } = pending.preview;
+        state.pending = { token: pending.token, preview };
+        this.say('I did not place this by myself. Confirm the bill if you want it.');
+        return this.emit({ type: 'preview', preview });
+      }
+      return this.place(pending);
     }
 
     const text = input.message!;
@@ -412,7 +424,8 @@ class Turn {
         // The dish is here and safe; only the limit is in the way. Say that, and not "another restaurant".
         state.retry = req;
         return this.say(`${this.overLimit(costly.name, cart.total + costly.price * quantity, budget)} Your cart is unchanged.`);
-      }    }
+      }
+    }
     const found = await this.must('search_restaurants', wanted);
     const dishes = flatten(found);
     if (dishes[0]) return this.addAndPreview(dishes[0], quantity);
@@ -499,7 +512,7 @@ class Turn {
     if (missing.length) trouble.push(`${plan.name} has no ${list(missing)} that fits, and one order covers one restaurant.`);
     if (later.length) trouble.push(`I add up to ${MAX_WISHES} dishes at a time, so ask me again for ${list(later)}.`);
     if (!added.length) return this.say(trouble.join(' '));
-    return this.checkout([`Added ${added.join(', ')}.`, ...trouble].join(' '));
+    return this.checkout([`Added ${added.join(', ')}.`, ...trouble].join(' '), !trouble.length);
   }
 
   private async addAndPreview(dish: DishSummary | Option, quantity: number): Promise<void> {
@@ -701,23 +714,31 @@ class Turn {
 
   /* ---------- checkout ---------- */
 
-  private show(p: { cart: Cart; confirmation_id: string; expires_at: string }, stage: 1 | 2, extra: boolean): void {
+  private show(p: { cart: Cart; confirmation_id: string; expires_at: string }, stage: 1 | 2, extra: boolean, auto = false): void {
     const preview: DisplayedPreview = {
       display_id: randomUUID(), cart: p.cart, expires_at: p.expires_at, stage, requires_extra_confirmation: extra,
+      ...(auto ? { auto_seconds: AUTO_SECONDS } : {}),
     };
-    this.state.pending = { token: this.vault.seal(p.confirmation_id), preview };
+    this.state.pending = {
+      token: this.vault.seal(p.confirmation_id), preview,
+      ...(auto ? { auto_from: new Date(this.clock.now().getTime() + AUTO_SECONDS * 1000).toISOString() } : {}),
+    };
     this.emit({ type: 'preview', preview });
   }
 
-  /** Short on purpose: the preview card shows every line, price and allergen. */
-  private async checkout(lead = ''): Promise<void> {
+  /**
+   * Short on purpose: the preview card shows every line, price and allergen.
+   * clean is false when something went wrong on the way here; the customer then always decides.
+   */
+  private async checkout(lead = '', clean = true): Promise<void> {
     const r = await this.call('preview_order', {});
     if (!r.ok) return this.say(`${lead} ${r.error.message}`.trim());
     const { cart } = r.data;
     const extra = r.data.requires_extra_confirmation ? ` Because it is above ${inr(HIGH_VALUE_THRESHOLD)}, I will ask you to confirm twice.` : '';
-    this.say(`${lead} ${inr(cart.total)} from ${cart.restaurant_name}, about ${cart.eta_minutes} min.${extra} Shall I place it?`.trim());
+    const auto = clean && this.profile.auto_order && !r.data.requires_extra_confirmation;
+    this.say(`${lead} ${inr(cart.total)} from ${cart.restaurant_name}, about ${cart.eta_minutes} min.${extra} ${auto ? 'Placing it for you now. Press Stop to change anything.' : 'Shall I place it?'}`.trim());
     // The explanation comes first, then the card to act on.
-    this.show(r.data, 1, r.data.requires_extra_confirmation);
+    this.show(r.data, 1, r.data.requires_extra_confirmation, auto);
   }
 
   /** The only path to place_order. Reached from a clean yes or the confirm button, never from model output. */
@@ -741,7 +762,7 @@ class Turn {
     const { code, details, message } = r.error;
     if (code === 'ALREADY_USED' && typeof details?.order_id === 'string') return this.placed(await this.must('track_order', { order_id: details.order_id }));
     if (code === 'INVALID_CONFIRMATION' || code === 'STALE_CART' || code === 'ALREADY_USED') {
-      return this.checkout(details?.reason === 'expired' ? 'That preview expired, so nothing was ordered. Here is a fresh one.' : 'Your order changed since that preview, so nothing was ordered. Here is a fresh one.');
+      return this.checkout(details?.reason === 'expired' ? 'That preview expired, so nothing was ordered. Here is a fresh one.' : 'Your order changed since that preview, so nothing was ordered. Here is a fresh one.', false);
     }
     return this.say(`Nothing was ordered. ${message}`);
   }

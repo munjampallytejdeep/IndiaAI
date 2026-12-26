@@ -70,7 +70,7 @@ export function createApp({ db, config, log, interpreter, clock = systemClock }:
     try {
       const [restaurants, dishes] = await Promise.all([db.restaurant.count(), db.dish.count()]);
       const ok = restaurants >= 120 && dishes >= 3000;
-        if (ok) await cityCentres();
+      if (ok) await cityCentres();
       res.status(ok ? 200 : 503).json({ ok, database: true, seeded: ok });
     } catch {
       res.status(503).json({ ok: false, database: false, seeded: false });

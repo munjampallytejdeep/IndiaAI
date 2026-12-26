@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ALLERGENS, CITIES, DIETS, type City, type Diet, type Profile } from '@twiggy/contracts';
 import { ApiError, api, type Meta } from './api.ts';
-import type { Mood } from './three/stage.ts';
-import { useWorld } from './world.tsx';
+import { TableScene } from './scene.tsx';
 
 export const DIET_LABEL: Record<Diet, string> = { veg: 'Vegetarian', jain: 'Jain', eggetarian: 'Eggetarian', nonveg: 'Non-vegetarian' };
 export const allergenLabel = (a: string) => (a === 'tree_nut' ? 'tree nuts' : a);
@@ -68,32 +67,33 @@ function useSubmit(action: (form: FormData) => Promise<void>) {
   return { error, busy, submit };
 }
 
+/** No option is chosen beforehand: spending without a final question must be the customer's own decision. */
+function OrderFields() {
+  return (
+    <fieldset className="choices">
+      <legend className="sr">How should Genie order?</legend>
+      <label><input type="radio" name="auto_order" value="on" required /><span><strong>Order it for me</strong>Genie picks the food, shows the bill for 6 seconds and places the order. You can stop it. Above ₹2,000 it always asks.</span></label>
+      <label><input type="radio" name="auto_order" value="off" required /><span><strong>Ask me first</strong>Genie prepares everything and waits until you confirm the bill.</span></label>
+      <p className="hint">You can switch this at any time.</p>
+    </fieldset>
+  );
+}
+
 const STEPS = [
-  ['Make a wish', 'First, a login so I remember you.'],
-  ['Where to?', 'Tell me where the food should land.'],
-  ['Your taste', 'I will respect this every single time.'],
+  ['Create your account', 'It takes four short steps.'],
+  ['Where should we deliver?', 'This sets the restaurants and delivery times you see.'],
+  ['What do you eat?', 'Every search and every order follows this.'],
+  ['How should Genie order?', 'Choose how much you want to do yourself.'],
 ] as const;
 
 export function AuthPage({ meta, onReady }: { meta: Meta | null; onReady: (p: Profile) => void }) {
-  const { show, stage } = useWorld();
   const [mode, setMode] = useState<'login' | 'signup'>('login');
   const [step, setStep] = useState(0);
-  /** The slow entrance plays once; moving between steps is quick. */
-  const [arriving, setArriving] = useState(true);
-  const [shy, setShy] = useState(false);
-  const [leaving, setLeaving] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const { error, busy, submit } = useSubmit(async (data) => {
     const [email, password] = [String(data.get('email')), String(data.get('password'))];
-    const profile = mode === 'login' ? await api.login(email, password) : await api.signup({ email, password, ...(await readProfile(data)) });
-    // The form fades while the camera is already moving into the kitchen.
-    setLeaving(true);
-    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) await new Promise((r) => setTimeout(r, 650));
-    onReady(profile);
+    onReady(mode === 'login' ? await api.login(email, password) : await api.signup({ email, password, auto_order: data.get('auto_order') === 'on', ...(await readProfile(data)) }));
   });
-  const mood: Mood = leaving ? 'happy' : error ? 'worried' : shy ? 'shy' : step > 0 ? 'talking' : 'idle';
-  useEffect(() => { show({ place: leaving ? 'kitchen' : 'door', mood, dishes: [], trip: null }); }, [show, leaving, mood]);
-  useEffect(() => { const t = setTimeout(() => stage?.wave(), 2300); return () => clearTimeout(t); }, [stage]);
   useEffect(() => { if (step > 0) form.current?.querySelector<HTMLElement>('.step.now input')?.focus(); }, [step]);
 
   const signup = mode === 'signup';
@@ -104,15 +104,18 @@ export function AuthPage({ meta, onReady }: { meta: Meta | null; onReady: (p: Pr
     else setStep(step + 1);
   };
   const panel = (i: number) => ({ className: `step${i === step ? ' now' : ''}`, hidden: i !== step, disabled: i !== step && !busy && !lastStep });
-  const [title, line] = signup ? STEPS[step]! : ['Hungry? Make a wish.', 'Food that fits your diet, your allergies and your budget.'];
+  const [title, line] = signup ? STEPS[step]! : ['Log in', 'Welcome back.'];
   return (
-    <div className={`auth${arriving ? ' arriving' : ''}${leaving ? ' leaving' : ''}`}>
-      <p className="brand">Twiggy Genie</p>
-      <div className="hole" data-stage="" />
+    <div className="auth">
+      <div className="auth-side">
+        <TableScene />
+        <p className="brand"><img src="/icon.svg" alt="" width={36} height={36} />Twiggy Genie</p>
+        <p className="pitch">Say what you feel like eating. Genie orders it.</p>
+      </div>
       <main className="auth-form">
-        <h1 key={title}>{title}</h1>
+        <h1>{title}</h1>
         <p className="lead">{line}</p>
-        <form ref={form} className="stack" onSubmit={onSubmit} key={mode} onFocus={(e) => setShy(e.target instanceof HTMLInputElement && e.target.name === 'password')} onBlur={() => setShy(false)}>
+        <form ref={form} className="stack" onSubmit={onSubmit} key={mode}>
           <fieldset {...panel(0)}>
             <label>Email<input name="email" type="email" required autoComplete="email" /></label>
             <label>Password{signup && ' (10 characters or more)'}
@@ -121,18 +124,18 @@ export function AuthPage({ meta, onReady }: { meta: Meta | null; onReady: (p: Pr
           </fieldset>
           {signup && <fieldset {...panel(1)}><PlaceFields meta={meta} /></fieldset>}
           {signup && <fieldset {...panel(2)}><FoodFields /></fieldset>}
+          {signup && <fieldset {...panel(3)}><OrderFields /></fieldset>}
           {error && <p className="error" role="alert">{error}</p>}
           <button className="primary" disabled={busy}>{busy ? 'One moment…' : !signup ? 'Log in' : lastStep ? 'Create account' : 'Next'}</button>
           {signup && step > 0
             ? <button type="button" className="link" disabled={busy} onClick={() => setStep(step - 1)}>Back</button>
-            : <button type="button" className="link" disabled={busy} onClick={() => { setArriving(false); setMode(signup ? 'login' : 'signup'); setStep(0); }}>{signup ? 'Have an account? Log in' : 'New here? Create an account'}</button>}
+            : <button type="button" className="link" disabled={busy} onClick={() => { setMode(signup ? 'login' : 'signup'); setStep(0); }}>{signup ? 'Have an account? Log in' : 'New here? Create an account'}</button>}
         </form>
         <p className="hint">Demo only. No real food is delivered.</p>
       </main>
     </div>
   );
 }
-
 export function ProfileEditor({ profile, meta, onSaved, onClose }: { profile: Profile; meta: Meta | null; onSaved: (p: Profile) => void; onClose: () => void }) {
   const { error, busy, submit } = useSubmit(async (form) => onSaved(await api.saveProfile(await readProfile(form))));
   return (

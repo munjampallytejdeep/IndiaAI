@@ -32,6 +32,7 @@ model Profile {
   lat         Float
   lng         Float
   budgetPaise Int      @map("budget_paise")
+  autoOrder   Boolean  @default(false) @map("auto_order")
   user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("profiles")

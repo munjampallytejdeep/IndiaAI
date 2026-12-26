@@ -5,7 +5,7 @@ import { serverEnv } from '../../playwright.config.ts';
 
 const README_REQUEST = "Order something spicy under ₹300 that arrives in 30 minutes, no peanuts, I'm vegetarian.";
 
-async function signup(page: Page, options: { budget?: string; origin?: string } = {}) {
+async function signup(page: Page, options: { budget?: string; origin?: string; auto?: boolean } = {}) {
   await page.goto(options.origin ?? '/');
   await page.getByRole('button', { name: /Create an account/ }).click();
   await page.getByLabel('Email').fill(`${randomUUID()}@example.com`);
@@ -16,6 +16,10 @@ async function signup(page: Page, options: { budget?: string; origin?: string } 
   await page.getByRole('button', { name: 'Next' }).click();
   await page.getByLabel('peanut').check();
   if (options.budget) await page.getByLabel(/Usual budget/).fill(options.budget);
+  await page.getByRole('button', { name: 'Next' }).click();
+  // Neither way of ordering is chosen for the customer.
+  for (const way of await page.getByRole('radio', { name: /Order it for me|Ask me first/ }).all()) await expect(way).not.toBeChecked();
+  await page.getByRole('radio', { name: options.auto ? /Order it for me/ : /Ask me first/ }).check();
   await page.getByRole('button', { name: 'Create account' }).click();
   await expect(page.getByText('What would you like to eat?')).toBeVisible();
 }
@@ -143,7 +147,7 @@ test('starts a new cart for another restaurant only when asked', async ({ page }
   await page.getByRole('region', { name: 'Order preview' }).getByRole('button', { name: 'Add more dishes' }).click();
   await page.getByRole('button', { name: 'All restaurants' }).click();
   await page.getByRole('button', { name: 'Chinese', exact: true }).click();
-  await page.locator('.places button').first().click();
+  await page.locator('.menu .places button').first().click();
   const dish = (await page.locator('.dishes li strong').first().textContent())!;
   await page.locator('.dishes .add').first().click();
   await expect(page.getByText(/One order covers one restaurant/)).toBeVisible();
@@ -157,17 +161,77 @@ test('starts a new cart for another restaurant only when asked', async ({ page }
   await expect(page.getByTestId('declared').last()).toContainText(/(Declares .*|No declared allergens)$/.exec(facts)![0]);
 });
 
-test('the scene, chat and cart line up', async ({ page }) => {
+test('the page lines up at home and in a conversation', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await signup(page);
   const box = async (s: string) => (await page.locator(s).boundingBox())!;
-  const [bubble, chat_, cart, brand] = [await box('.bubble'), await box('.chat'), await box('aside'), await box('.brand')];
-  expect([bubble.y, cart.y]).toEqual([chat_.y, chat_.y]);
+  const check = async () => {
+    const [chat_, cart, brand] = [await box('.chat'), await box('aside'), await box('.brand')];
+    expect(cart.y).toBeCloseTo(chat_.y, 0);
+    expect(brand.x).toBeCloseTo(chat_.x, 0);
+    expect(cart.x - (chat_.x + chat_.width)).toBeCloseTo(24, 0);
+    return [chat_, cart] as const;
+  };
+  await check();
+  await say(page, 'mysore masala dosa');
+  await expect(page.getByRole('button', { name: 'Confirm order' })).toBeVisible();
+  const [chat_, cart] = await check();
   expect(cart.y + cart.height).toBeCloseTo(chat_.y + chat_.height, 0);
-  expect(brand.x).toBeCloseTo(bubble.x, 0);
-  expect(cart.x - (chat_.x + chat_.width)).toBeCloseTo(chat_.x - (bubble.x + bubble.width), 0);
 });
 
+test('Auto-order takes one sentence to a placed order with nothing else to press', async ({ page }) => {
+  await signup(page, { auto: true });
+  await expect(page.getByRole('switch', { name: 'Auto-order' })).toBeChecked();
+  await say(page, 'mysore masala dosa');
+  const bill = page.getByRole('region', { name: 'Order preview' });
+  await expect(bill.getByText(/^Placing in \d sec$/)).toBeVisible();
+  await expect(bill.getByRole('button', { name: 'Stop' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Order status' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Order status' })).toBeVisible({ timeout: 12_000 });
+  await expect(page.getByRole('region', { name: 'Live tracking' })).toBeVisible();
+});
+
+test('Auto-order stops on Stop, waits while the customer types and never resumes after a reload', async ({ page }) => {
+  await signup(page, { auto: true });
+  const orders = page.getByRole('region', { name: 'Order status' });
+  await say(page, 'mysore masala dosa');
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await expect(chat(page).getByText(/nothing was ordered/)).toBeVisible();
+
+  await say(page, 'checkout');
+  await page.getByLabel('Message to Genie').fill('wait, I want');
+  await expect(page.getByText('Waiting for you', { exact: true })).toBeVisible();
+  await page.waitForTimeout(7500);
+  await expect(orders).toHaveCount(0);
+
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Confirm order' })).toBeVisible();
+  await page.waitForTimeout(7500);
+  await expect(orders).toHaveCount(0);
+});
+
+test('switching Auto-order off during the countdown leaves the decision to the customer', async ({ page }) => {
+  await signup(page, { auto: true });
+  await say(page, 'mysore masala dosa');
+  await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
+  await page.getByRole('switch', { name: 'Auto-order' }).click();
+  await expect(page.getByRole('button', { name: 'Confirm order' })).toBeVisible();
+  await page.waitForTimeout(7500);
+  await expect(page.getByRole('region', { name: 'Order status' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Confirm order' }).click();
+  await expect(page.getByRole('region', { name: 'Order status' })).toBeVisible();
+});
+
+test('the home page offers dishes that fit and credits every photo', async ({ page }) => {
+  await signup(page);
+  await page.getByRole('region', { name: 'Top rated for you' }).getByRole('button', { name: /^Add / }).first().click();
+  await expect(page.getByRole('complementary', { name: 'Cart' }).getByTestId('cart-total')).toBeVisible();
+  await page.getByRole('region', { name: 'Browse by cuisine' }).getByRole('button', { name: 'Desserts' }).click();
+  await expect(page.locator('.menu .places .hint').first()).toContainText('Desserts');
+  await page.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: 'Photo and map credits' }).click();
+  await expect(page.getByRole('dialog', { name: 'Photo and map credits' }).getByRole('listitem')).toHaveCount(49);
+});
 test('asks twice above 2,000', async ({ page }) => {
   await signup(page, { budget: '9000' });
   await say(page, 'order 20 mysore masala dosa');
@@ -215,15 +279,13 @@ test('the guide explains each step and never points at a bill that cannot be use
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await signup(page, { budget: '1500' });
   const guide = page.getByRole('region', { name: 'Genie guide' });
-  await expect(page.locator('.world canvas')).toBeVisible();
-  await guide.getByRole('button', { name: 'How it works' }).click();
-  await expect(guide.getByText(/Tell me what you crave/)).toBeVisible();
+  await expect(page.locator('.table canvas')).toBeVisible();
 
   await say(page, 'mysore masala dosa');
-  await expect(guide.getByText(/Press Confirm order/)).toBeVisible();
+  await expect(guide.getByText(/press Confirm order/)).toBeVisible();
   await page.getByRole('complementary').getByRole('button', { name: /One more/ }).click();
   await expect(guide.getByText(/out of date/)).toBeVisible();
-  await expect(guide.getByText(/Press Confirm order/)).toHaveCount(0);
+  await expect(guide.getByText(/press Confirm order/)).toHaveCount(0);
 });
 
 test('speech fills the message box and never sends or approves', async ({ page }) => {
@@ -251,9 +313,11 @@ test('speech fills the message box and never sends or approves', async ({ page }
 test('stays usable when the browser cannot draw 3D', async ({ page }) => {
   await page.addInitScript(() => { HTMLCanvasElement.prototype.getContext = () => null; });
   await signup(page);
-  await expect(page.locator('.world.flat')).toBeAttached();
+  await expect(page.locator('.table.flat')).toBeAttached();
   await say(page, 'mysore masala dosa');
-  await expect(page.getByRole('region', { name: 'Genie guide' }).getByText(/Press Confirm order/)).toBeVisible();
+  await page.getByRole('button', { name: 'Confirm order' }).click();
+  await expect(page.locator('.map.flat')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Live tracking' })).toBeVisible();
 });
 
 test('tracks an order by its ID on the map', async ({ page }) => {
@@ -268,10 +332,10 @@ test('tracks an order by its ID on the map', async ({ page }) => {
   await expect(page.locator('.pin.to')).toHaveText('Your address');
 
   await page.getByRole('button', { name: 'Full screen' }).click();
-  await expect(page.locator('.stage.wide')).toBeVisible();
+  await expect(page.locator('.tracker.wide')).toBeVisible();
   await page.getByRole('button', { name: 'Zoom in' }).click();
   await page.keyboard.press('Escape');
-  await expect(page.locator('.stage.wide')).toHaveCount(0);
+  await expect(page.locator('.tracker.wide')).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Close map' }).click();
   await expect(trip).toHaveCount(0);

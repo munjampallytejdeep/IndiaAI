@@ -1,0 +1,175 @@
+{
+  "asset": {
+    "generator": "glTF-Transform v4.5.1",
+    "version": "2.0"
+  },
+  "accessors": [
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 16332,
+      "bufferView": 0,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5122,
+      "count": 3349,
+      "max": [
+        27499,
+        32767,
+        26039
+      ],
+      "min": [
+        -27499,
+        -32767,
+        -26039
+      ],
+      "normalized": true,
+      "bufferView": 1,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5122,
+      "count": 3349,
+      "normalized": true,
+      "bufferView": 1,
+      "byteOffset": 8
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5123,
+      "count": 3349,
+      "normalized": true,
+      "bufferView": 1,
+      "byteOffset": 16
+    }
+  ],
+  "bufferViews": [
+    {
+      "buffer": 0,
+      "byteOffset": 0,
+      "byteLength": 32664,
+      "target": 34963
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 32664,
+      "byteLength": 66980,
+      "byteStride": 20,
+      "target": 34962
+    }
+  ],
+  "samplers": [
+    {
+      "magFilter": 9729,
+      "minFilter": 9987,
+      "wrapS": 10497,
+      "wrapT": 10497
+    }
+  ],
+  "textures": [
+    {
+      "source": 1,
+      "sampler": 0
+    },
+    {
+      "source": 0,
+      "sampler": 0
+    },
+    {
+      "source": 2,
+      "sampler": 0
+    }
+  ],
+  "images": [
+    {
+      "name": "yellow_onion_nor_gl",
+      "mimeType": "image/webp",
+      "uri": "yellow_onion_0.webp"
+    },
+    {
+      "name": "yellow_onion_diff",
+      "mimeType": "image/webp",
+      "uri": "yellow_onion_1.webp"
+    },
+    {
+      "name": "yellow_onion_rough",
+      "mimeType": "image/webp",
+      "uri": "yellow_onion_2.webp"
+    }
+  ],
+  "buffers": [
+    {
+      "uri": "yellow_onion.bin",
+      "byteLength": 99644
+    }
+  ],
+  "materials": [
+    {
+      "name": "yellow_onion",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "metallicFactor": 0,
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicRoughnessTexture": {
+          "index": 2
+        }
+      },
+      "normalTexture": {
+        "index": 1
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "name": "mesh.001",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 1,
+            "NORMAL": 2,
+            "TEXCOORD_0": 3
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 0
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "name": "yellow_onion",
+      "translation": [
+        -0.0005624797195196152,
+        0.04291439245571382,
+        -0.003098738379776478
+      ],
+      "scale": [
+        0.04318783988128416,
+        0.04318783988128416,
+        0.04318783988128416
+      ],
+      "mesh": 0
+    }
+  ],
+  "scenes": [
+    {
+      "name": "blend_export",
+      "nodes": [
+        0
+      ]
+    }
+  ],
+  "scene": 0,
+  "extensionsUsed": [
+    "KHR_mesh_quantization"
+  ],
+  "extensionsRequired": [
+    "KHR_mesh_quantization"
+  ]
+}

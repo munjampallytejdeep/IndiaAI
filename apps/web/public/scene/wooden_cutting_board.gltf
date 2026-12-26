@@ -1,0 +1,175 @@
+{
+  "asset": {
+    "generator": "glTF-Transform v4.5.1",
+    "version": "2.0"
+  },
+  "accessors": [
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 10560,
+      "bufferView": 0,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5122,
+      "count": 2299,
+      "max": [
+        32767,
+        3004,
+        17966
+      ],
+      "min": [
+        -32767,
+        -3004,
+        -17966
+      ],
+      "normalized": true,
+      "bufferView": 1,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5122,
+      "count": 2299,
+      "normalized": true,
+      "bufferView": 1,
+      "byteOffset": 8
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5123,
+      "count": 2299,
+      "normalized": true,
+      "bufferView": 1,
+      "byteOffset": 16
+    }
+  ],
+  "bufferViews": [
+    {
+      "buffer": 0,
+      "byteOffset": 0,
+      "byteLength": 21120,
+      "target": 34963
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 21120,
+      "byteLength": 45980,
+      "byteStride": 20,
+      "target": 34962
+    }
+  ],
+  "samplers": [
+    {
+      "magFilter": 9729,
+      "minFilter": 9987,
+      "wrapS": 10497,
+      "wrapT": 10497
+    }
+  ],
+  "textures": [
+    {
+      "source": 1,
+      "sampler": 0
+    },
+    {
+      "source": 0,
+      "sampler": 0
+    },
+    {
+      "source": 2,
+      "sampler": 0
+    }
+  ],
+  "images": [
+    {
+      "name": "wooden_cutting_board_nor_gl",
+      "mimeType": "image/webp",
+      "uri": "wooden_cutting_board_0.webp"
+    },
+    {
+      "name": "wooden_cutting_board_diff",
+      "mimeType": "image/webp",
+      "uri": "wooden_cutting_board_1.webp"
+    },
+    {
+      "name": "wooden_cutting_board_rough",
+      "mimeType": "image/webp",
+      "uri": "wooden_cutting_board_2.webp"
+    }
+  ],
+  "buffers": [
+    {
+      "uri": "wooden_cutting_board.bin",
+      "byteLength": 67100
+    }
+  ],
+  "materials": [
+    {
+      "name": "wooden_cutting_board",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "metallicFactor": 0,
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicRoughnessTexture": {
+          "index": 2
+        }
+      },
+      "normalTexture": {
+        "index": 1
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "name": "Cube.002",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 1,
+            "NORMAL": 2,
+            "TEXCOORD_0": 3
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 0
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "name": "wooden_cutting_board",
+      "translation": [
+        0.0007193461060523987,
+        0.02070238269152469,
+        0.000030308961868286133
+      ],
+      "scale": [
+        0.2249448075890541,
+        0.2249448075890541,
+        0.2249448075890541
+      ],
+      "mesh": 0
+    }
+  ],
+  "scenes": [
+    {
+      "name": "blend_export",
+      "nodes": [
+        0
+      ]
+    }
+  ],
+  "scene": 0,
+  "extensionsUsed": [
+    "KHR_mesh_quantization"
+  ],
+  "extensionsRequired": [
+    "KHR_mesh_quantization"
+  ]
+}

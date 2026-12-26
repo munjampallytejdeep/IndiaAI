@@ -108,7 +108,7 @@ export function chatSession(url: string, bearer: string) {
   };
   return {
     say: (message: string, extra: Record<string, unknown> = {}) => post({ message, ...extra }),
-    press: (type: 'confirm' | 'decline', display_id: string) => post({ action: { type, display_id } }),
+    press: (type: 'confirm' | 'decline' | 'auto', display_id: string) => post({ action: { type, display_id } }),
     id: () => conversation,
   };
 }

@@ -1,18 +1,25 @@
 import { useEffect, useState } from 'react';
 import type { Cart, CartInput, Order, OrderStatus } from '@twiggy/contracts';
 import { ApiError, api } from './api.ts';
+import { Photo } from './photo.tsx';
 import { DIET_LABEL, allergenLabel } from './profile.tsx';
 
 export const inr = (n: number) => `₹${n.toLocaleString('en-IN')}`;
 const VEG = { veg: 'Veg', egg: 'Contains egg', nonveg: 'Non-veg' } as const;
 
+/** The green, brown or red square that Indian menus print beside a dish. */
+export const VegMark = ({ type }: { type: keyof typeof VEG }) => <span className={`mark ${type}`}><span className="sr">{VEG[type]} </span></span>;
+
 export function Items({ items }: { items: Cart['items'] }) {
   return (
     <ul className="items">
       {items.map((i) => (
-        <li key={i.dish_id}>
-          <div className="line"><span><strong>{i.quantity} × {i.name}</strong></span><span>{inr(i.line_total)}</span></div>
-          <DishFacts item={i} />
+        <li key={i.dish_id} className="with-photo">
+          <Photo name={i.name} />
+          <div>
+            <div className="line"><strong>{i.quantity} × {i.name}</strong><span>{inr(i.line_total)}</span></div>
+            <DishFacts item={i} />
+          </div>
         </li>
       ))}
     </ul>
@@ -21,7 +28,7 @@ export function Items({ items }: { items: Cart['items'] }) {
 export function DishFacts({ item }: { item: Pick<Cart['items'][number], 'veg_type' | 'jain_friendly' | 'spice_level' | 'allergens'> }) {
   return (
     <p className="facts">
-      <span className={`veg ${item.veg_type}`}>{VEG[item.veg_type]}{item.jain_friendly ? ', Jain-friendly' : ''}</span>
+      <span><span className={`mark ${item.veg_type}`} />{VEG[item.veg_type]}{item.jain_friendly ? ', Jain-friendly' : ''}</span>
       <span>Spice {item.spice_level}/5</span>
       <span>{item.allergens.length ? `Declares ${item.allergens.map(allergenLabel).join(', ')}` : 'No declared allergens'}</span>
     </p>
@@ -80,15 +87,15 @@ export function Counter({ name, count, disabled, onCount }: { name: string; coun
   );
 }
 
-export function CartPanel({ cart, busy, reviewing, onChange, onCheckout, onMenu }: {
-  cart: Cart | null; busy: boolean; /** A bill is already waiting in the chat. */ reviewing: boolean;
+export function CartPanel({ cart, busy, reviewing, auto, onChange, onCheckout, onMenu }: {
+  cart: Cart | null; busy: boolean; /** A bill is already waiting in the chat. */ reviewing: boolean; /** Auto-order is on. */ auto: boolean;
   onChange: (c: Cart) => void; onCheckout: () => void; onMenu: () => void;
 }) {
   const { saving, setCount, clear, notice } = useCartEdit(cart, onChange);
   if (!cart) return <p className="hint">Loading your cart…</p>;
   const locked = busy || saving;
   if (!cart.items.length) {
-    return <div className="empty"><p>Your cart is empty</p><button className="quiet" onClick={onMenu}>Browse menu</button></div>;
+    return <div className="empty"><p>Your cart is empty. Ask Genie, or pick from a menu.</p><button className="quiet" onClick={onMenu}>Browse menu</button></div>;
   }
   const c = cart.constraints;
   const limits = [
@@ -101,10 +108,13 @@ export function CartPanel({ cart, busy, reviewing, onChange, onCheckout, onMenu 
       <p className="hint">{cart.restaurant_name}</p>
       <ul className="items">
         {cart.items.map((i) => (
-          <li key={i.dish_id}>
-            <strong>{i.name}</strong>
-            {i.allergens.length > 0 && <p className="facts">Declares {i.allergens.map(allergenLabel).join(', ')}</p>}
-            <div className="line"><Counter name={i.name} count={i.quantity} disabled={locked} onCount={(n) => setCount(i.dish_id, n)} /><span>{inr(i.line_total)}</span></div>
+          <li key={i.dish_id} className="with-photo">
+            <Photo name={i.name} />
+            <div>
+              <strong>{i.name}</strong>
+              {i.allergens.length > 0 && <p className="facts">Declares {i.allergens.map(allergenLabel).join(', ')}</p>}
+              <div className="line"><Counter name={i.name} count={i.quantity} disabled={locked} onCount={(n) => setCount(i.dish_id, n)} /><span>{inr(i.line_total)}</span></div>
+            </div>
           </li>
         ))}
       </ul>
@@ -113,7 +123,7 @@ export function CartPanel({ cart, busy, reviewing, onChange, onCheckout, onMenu 
         <button className="link" disabled={busy} onClick={onMenu}>Add more dishes</button>
         {limits.length > 0 && <p className="hint">This meal: {limits.join(', ')}</p>}
         <div className="line grand"><span>Total</span><span data-testid="cart-total">{inr(cart.total)}</span></div>
-        {!reviewing && <button className="primary" disabled={locked} onClick={onCheckout}>Review order</button>}
+        {!reviewing && <button className="primary" disabled={locked} onClick={onCheckout}>{auto ? 'Order now' : 'Review order'}</button>}
         <button className="link" disabled={locked} onClick={clear}>Clear cart</button>
       </div>
     </>
@@ -146,8 +156,9 @@ export function OrderCard({ initial, onStatus, onTrack }: { initial: Order; onSt
   return (
     <section className="bill order" aria-label="Order status">
       <div className="line"><h3>{order.restaurant_name}</h3><strong>{inr(order.total)}</strong></div>
+      <div className="thumbs">{order.items.slice(0, 4).map((i) => <Photo key={i.dish_id} name={i.name} />)}</div>
       <p>{order.items.map((i) => `${i.quantity} × ${i.name}`).join(', ')}</p>
-      <div className="line"><strong data-testid="order-status">{STATUS[order.status]}</strong><span className="hint">Order <code title={id}>{shortId(id)}</code></span></div>
+      <div className="line"><strong data-testid="order-status" role="status">{STATUS[order.status]}</strong><span className="hint">Order <code title={id}>{shortId(id)}</code></span></div>
       {!done && !live && <p className="hint" role="status">Reconnecting to live status…</p>}
       <div className="row">
         <button className="quiet" onClick={() => onTrack(id)}>Track on map</button>

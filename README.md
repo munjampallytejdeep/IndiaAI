@@ -20,6 +20,13 @@ Two cost ₹544. The cart stays at one and Genie explains the ₹300 limit. "Rai
 
 One message can name up to three dishes. They come from one restaurant, because one order covers one restaurant. **Browse menu** adds any number of dishes by hand, under the same rules. If a dish passes the budget, the app says so and offers to raise the limit for that meal. The tool calls behind each reply are hidden by default: open **Change** and tick *Show the steps Genie took*.
 
+**Auto-order.** Each customer chooses how Genie orders. *Ask me first* waits for a yes, as above. *Order it for me* needs one sentence: Genie picks the dish, shows the bill for 6 seconds with a **Stop** button, places the order and follows it to delivery. The rules:
+
+- It is off until the customer turns it on, at sign-up (neither option is preselected) or with the switch beside the message box. Evaluation users always start with it off, because the official intents require a confirmation.
+- The server marks which bills may go through and checks the setting and the full countdown again before placing. The model has no say in it.
+- Genie still asks above ₹2,000 (twice), when a dish was missing or over budget, and when the cart changed or the bill expired.
+- The countdown waits while the customer types, talks or has a dialog open, and does not resume after a reload.
+
 ## Run locally
 
 You need Node.js 22.18+ and npm. For the database use either Docker with Compose, or the bundled PostgreSQL if you cannot run Docker. A Gemini API key is needed only for live chat; commerce, MCP and all automated tests run without one.
@@ -96,13 +103,13 @@ npm run eval -- --all   # needs a running app
 
 Browser tests use installed Edge on Windows. Elsewhere run `npx playwright install chromium` first.
 
-Local results, 25 December 2026, Windows 11, Node 26.10, PostgreSQL 18.4:
+Local results, 26 December 2026, Windows 11, Node 26.10, PostgreSQL 18.4:
 
 | Check | Result |
 | --- | --- |
 | Types and lint | Clean |
-| Unit and integration tests | 156 of 156 passed, on real PostgreSQL and HTTP |
-| Browser tests, including a server restart mid-order, a slow city list, a cart with several dishes, layout alignment, map tracking, the guide, voice input and no-3D fallback | 15 of 15 passed |
+| Unit and integration tests | 162 of 162 passed, on real PostgreSQL and HTTP |
+| Browser tests, including a server restart mid-order, a slow city list, Auto-order, a cart with several dishes, layout alignment, map tracking, voice input and no-3D fallback | 19 of 19 passed |
 | SDK client journey, `test:mcp` | 7 of 7 passed |
 | MCP Inspector 2.13.0 (CLI mode) | 8 tools, 8 input and 8 output schemas; D0010 `ALLERGEN_BLOCKED`, D0002 `DIET_BLOCKED`, D0001 ₹343 |
 | Gemini adapter | Request and response handling tested against a stubbed network only |
@@ -151,8 +158,9 @@ One long-running container serves the UI, API, MCP and the order simulator. It n
 - Orders, addresses and couriers are simulated. The status timeline runs in 135 seconds whatever the displayed ETA.
 - Allergen data is what the catalogue declares. It says nothing about cross-contact.
 - Allergens outside the seven catalogue values cannot be checked. Genie says so and asks how to continue.
-- The tracking map is illustrated. Pin direction, distance, address, order ID and times come from the order; streets, buildings and traffic are drawn, and the rider moves along the demo clock rather than GPS. No map service is contacted, so addresses stay in the app. `GET /api/orders/:id/route` serves this to the order's owner only and is not an MCP tool.
-- The 3D genie, kitchen and city are drawn in code in [three/](apps/web/src/three/). Detail drops automatically when frames arrive late. The genie's guidance is fixed text chosen from real tool results, not model output. The page works the same without WebGL, and the scene stays still when the system asks for reduced motion.
+- The tracking map shows real streets, water and parks from OpenStreetMap, stored with the app, so no address is sent to a map service. The rider follows a route along real main roads, but the ride itself is simulated on the demo clock, one end of the route may be the nearest main road, and the buildings are illustrative. An address outside the mapped area gets a straight line. `GET /api/orders/:id/route` serves the trip to the order's owner only and is not an MCP tool.
+- Dish photos show the named dish, not a restaurant's own plate. They come from Wikimedia Commons under CC0, CC BY and CC BY-SA; the credits dialog at the foot of the home page names every author and licence. The 3D table uses CC0 scans from Poly Haven.
+- 3D scenes ([three/](apps/web/src/three/)) are decoration or repeat what is written beside them. The page works the same without WebGL, and they stay still when the system asks for reduced motion.
 - Voice is optional and uses the browser's own speech features, so some browsers send microphone audio to their vendor. Speech only fills the message box; the customer still presses Send. It was tested with a stand-in recogniser, not a real microphone.
 - Usual-order suggestions and shared carts are not built. Common Hinglish phrases are covered by tests; wider coverage depends on the live model.
 - `npm audit` reports four high advisories in the Prisma CLI's own dependencies (`effect`, `mysql2`). The CLI runs migrations only and handles no user input. The offered fix is Prisma 8, which had no matching `@prisma/client` release at build time.

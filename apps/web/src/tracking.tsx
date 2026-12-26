@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Order, OrderRoute, OrderStatus } from '@twiggy/contracts';
 import { api } from './api.ts';
 import { shortId } from './cart.tsx';
-import type { Trip } from './three/stage.ts';
+import type { Trip } from './three/map.ts';
 
 const STOPS: [OrderStatus, string][] = [
   ['PLACED', 'Placed'], ['ACCEPTED', 'Accepted'], ['PREPARING', 'Cooking'], ['OUT_FOR_DELIVERY', 'On the way'], ['DELIVERED', 'Delivered'],

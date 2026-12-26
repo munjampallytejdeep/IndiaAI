@@ -1,9 +1,12 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
-import type { Cart, ChatEvent, ChatRequest, DisplayedPreview, Order } from '@twiggy/contracts';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
+import { HIGH_VALUE_THRESHOLD } from '@twiggy/contracts';
+import type { Cart, ChatEvent, ChatRequest, DisplayedPreview, Order, OrderStatus } from '@twiggy/contracts';
 import { ApiError, api } from './api.ts';
 import { DishFacts, Items, OrderCard, inr } from './cart.tsx';
-import type { Activity } from './guide.tsx';
+import { guidance, type Activity } from './guide.tsx';
+import { Photo } from './photo.tsx';
 import { allergenLabel } from './profile.tsx';
+import { TableScene } from './scene.tsx';
 import { canListen, type useVoice } from './voice.ts';
 
 interface TurnView { turn_id: string; text: string; events: ChatEvent[]; failed?: { message: string; request: ChatRequest } }
@@ -11,19 +14,19 @@ const TOOL_LABEL: Record<string, string> = {
   search_restaurants: 'Searching restaurants', get_menu: 'Reading the menu', add_to_cart: 'Updating the cart', view_cart: 'Checking the cart',
   preview_order: 'Preparing a preview', place_order: 'Placing the order', track_order: 'Checking the order', cancel_order: 'Cancelling the order',
 };
-/** Short label, full request. */
-const CRAVINGS: [string, string][] = [
-  ['Spicy, under ₹300', 'Something spicy under ₹300 that arrives in 30 minutes'],
-  ['Mild South Indian', 'Something mild from a South Indian place'],
-  ['Kuch teekha veg', '₹300 ke andar kuch teekha veg, moongfali nahi'],
-  ['A crisp dosa', 'mysore masala dosa'],
+/** Short label, full request, picture. */
+const CRAVINGS: [string, string, string][] = [
+  ['Spicy, under ₹300', 'Something spicy under ₹300 that arrives in 30 minutes', 'Kadai Paneer'],
+  ['Mild South Indian', 'Something mild from a South Indian place', 'Idli Sambar'],
+  ['Kuch teekha veg', '₹300 ke andar kuch teekha veg, moongfali nahi', 'Pav Bhaji'],
+  ['A crisp dosa', 'mysore masala dosa', 'Masala Dosa'],
 ];
 /** What just happened, for the guide. Based on the events themselves. */
-function outcome(events: ChatEvent[]): Activity {
+function outcome(events: ChatEvent[], auto: boolean): Activity {
   const has = (type: ChatEvent['type']) => events.some((e) => e.type === type);
   const preview = events.findLast((e) => e.type === 'preview');
   if (has('error')) return { phase: 'problem' };
-  if (preview) return { phase: preview.preview.stage === 2 ? 'approve_again' : 'approve' };
+  if (preview) return { phase: preview.preview.stage === 2 ? 'approve_again' : auto && preview.preview.auto_seconds ? 'auto' : 'approve' };
   if (has('order')) return { phase: 'tracking' };
   return { phase: has('options') ? 'choose' : 'answer' };
 }
@@ -41,15 +44,36 @@ function useNow(active: boolean) {
   return now;
 }
 
-function PreviewCard({ preview, current, cart, busy, onAnswer, onRefresh, onStale, onMenu }: {
-  preview: DisplayedPreview; current: boolean; cart: Cart | null; busy: boolean;
-  onAnswer: (type: 'confirm' | 'decline') => void; onRefresh: () => void; onStale: () => void; onMenu: () => void;
+/** The Auto-order countdown. It waits while the customer is typing, talking or looking at something else. */
+function Countdown({ seconds, hold, onDone }: { seconds: number; hold: boolean; onDone: () => void }) {
+  const [left, setLeft] = useState(seconds);
+  const done = useRef(onDone);
+  useEffect(() => { done.current = onDone; });
+  useEffect(() => {
+    if (hold) return;
+    if (left <= 0) { done.current(); return; }
+    // A dialog on top hides the Stop button, so time stands still under it.
+    const t = setTimeout(() => setLeft((n) => (document.querySelector('dialog[open]') ? n : n - 0.25)), 250);
+    return () => clearTimeout(t);
+  }, [left, hold]);
+  return (
+    <div className="countdown">
+      <strong>{hold ? 'Waiting for you' : `Placing in ${Math.max(1, Math.ceil(left))} sec`}</strong>
+      <span className="meter"><i style={{ transform: `scaleX(${Math.max(0, left / seconds)})` }} /></span>
+    </div>
+  );
+}
+
+function PreviewCard({ preview, current, auto, hold, cart, busy, onAnswer, onRefresh, onStale, onMenu }: {
+  preview: DisplayedPreview; current: boolean; /** Auto-order is on and this bill arrived just now. */ auto: boolean; hold: boolean; cart: Cart | null; busy: boolean;
+  onAnswer: (type: 'confirm' | 'decline' | 'auto') => void; onRefresh: () => void; onStale: () => void; onMenu: () => void;
 }) {
   const now = useNow(current);
   const left = Math.max(0, Math.ceil((Date.parse(preview.expires_at) - now) / 1000));
   const changed = cart !== null && cart.version !== preview.cart.version;
   const usable = current && left > 0 && !changed;
   const { cart: c } = preview;
+  const counting = usable && auto && preview.auto_seconds !== undefined;
   const declared = [...new Set(c.items.flatMap((i) => i.allergens))];
   const stale = current && !usable;
   useEffect(() => { if (stale) onStale(); }, [stale, onStale]);
@@ -65,7 +89,15 @@ function PreviewCard({ preview, current, cart, busy, onAnswer, onRefresh, onStal
         <div className="line grand"><strong>Total</strong><strong>{inr(c.total)}</strong></div>
         {/* Beside the button, so a long bill cannot scroll it out of sight. */}
         <p className="hint" data-testid="declared">{declared.length ? `Declares ${declared.map(allergenLabel).join(', ')}.` : 'No declared allergens.'} Cross-contact is possible.</p>
-        {usable && (
+        {counting && !busy && <Countdown seconds={preview.auto_seconds!} hold={hold} onDone={() => onAnswer('auto')} />}
+        {counting && (
+          <div className="row">
+            <button className="primary" disabled={busy} onClick={() => onAnswer('decline')}>Stop</button>
+            <button className="quiet" disabled={busy} onClick={() => onAnswer('confirm')}>Order now</button>
+            <button className="link" disabled={busy} onClick={onMenu}>Add more dishes</button>
+          </div>
+        )}
+        {usable && !counting && (
           <div className="row">
             <button className="primary" disabled={busy} onClick={() => onAnswer('confirm')}>{preview.stage === 2 ? `Yes, place order for ${inr(c.total)}` : 'Confirm order'}</button>
             <button className="quiet" disabled={busy} onClick={() => onAnswer('decline')}>Not now</button>
@@ -96,14 +128,18 @@ function Trace({ events }: { events: ChatEvent[] }) {
   );
 }
 
-export function Chat({ cart, onCart, busy, setBusy, checkoutRef, activity, onActivity, onOrder, onTrack, hidden, draft, setDraft, voice, trace, onMenu }: {
+export function Chat({ cart, onCart, busy, setBusy, checkoutRef, activity, onActivity, onOrder, onTrack, hidden, draft, setDraft, voice, trace, onMenu, auto, onAuto, order, home }: {
   cart: Cart | null; onCart: (c: Cart) => void; busy: boolean; setBusy: (b: boolean) => void; checkoutRef: RefObject<() => void>;
   activity: Activity; onActivity: (a: Activity) => void; onOrder: (o: Order) => void; onTrack: (id: string) => void; hidden: boolean; draft: string; setDraft: (s: string) => void; voice: ReturnType<typeof useVoice>;
   /** Show the tool calls behind each reply. */ trace: boolean; onMenu: () => void;
+  auto: boolean; onAuto: (on: boolean) => Promise<void>; /** Status of the order on the map. */ order: OrderStatus | null; /** Shown under the message box until a conversation starts. */ home: ReactNode;
 }) {
   const [turns, setTurns] = useState<TurnView[]>([]);
   const [conversation, setConversation] = useState<string | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
+  /** The bill that arrived in this visit. One restored after a reload never counts down by itself. */
+  const [fresh, setFresh] = useState<string | null>(null);
+  const [switching, setSwitching] = useState(false);
   const [status, setStatus] = useState('');
   const [online, setOnline] = useState(navigator.onLine);
   const end = useRef<HTMLDivElement>(null);
@@ -151,10 +187,10 @@ export function Chat({ cart, onCart, busy, setBusy, checkoutRef, activity, onAct
         patch((t) => ({ ...t, events: [...t.events, event] }));
         if (event.type === 'conversation') setConversation(event.conversation_id);
         if (event.type === 'cart') onCart(event.cart);
-        if (event.type === 'preview') { setPreview(event.preview.display_id); onCart(event.preview.cart); }
+        if (event.type === 'preview') { setPreview(event.preview.display_id); setFresh(event.preview.display_id); onCart(event.preview.cart); }
         if (event.type === 'text' || event.type === 'error') setStatus(event.type === 'text' ? event.text : event.message);
       });
-      onActivity(outcome(seen));
+      onActivity(outcome(seen, auto));
       if (voice.aloud) voice.speak(seen.flatMap((e) => (e.type === 'text' ? [e.text] : e.type === 'error' ? [e.message] : [])).join(' '));
     } catch (e) {
       const message = e instanceof ApiError ? e.message : 'Something went wrong.';
@@ -165,6 +201,10 @@ export function Chat({ cart, onCart, busy, setBusy, checkoutRef, activity, onAct
       setBusy(false);
       api.cart().then(onCart).catch(() => {});
     }
+  };
+  const flip = () => {
+    setSwitching(true);
+    onAuto(!auto).then(() => { if (activity.phase === 'auto' || (activity.phase === 'approve' && preview === fresh)) onActivity({ phase: 'approve' }); setFresh(null); }).catch(() => setStatus('Could not change Auto-order. Try again.')).finally(() => setSwitching(false));
   };
   const base = () => ({ turn_id: crypto.randomUUID(), ...(conversation ? { conversation_id: conversation } : {}) });
   const say = (message: string) => void run({ ...base(), message }, message);
@@ -180,18 +220,23 @@ export function Chat({ cart, onCart, busy, setBusy, checkoutRef, activity, onAct
   // The turn ID is reused, so a retry returns the stored reply instead of acting twice.
   const retry = (t: TurnView) => void run(t.failed!.request, t.text);
 
+  const atHome = turns.length === 0 && !order;
+  const greeting = <h2>What would you like to eat?</h2>;
+  const wishes = <ul className="wishes">{CRAVINGS.map(([label, wish, dish]) => <li key={label}><button disabled={busy} onClick={() => say(wish)}><Photo name={dish} />{label}</button></li>)}</ul>;
   return (
-    <section className="chat" aria-label="Chat with Genie" inert={hidden}>
-      <div className="messages">
-        {turns.length === 0 && (
-          <div className="welcome">
-            <h2>What would you like to eat?</h2>
-            <ul>{CRAVINGS.map(([label, wish]) => <li key={label}><button disabled={busy} onClick={() => say(wish)}>{label}</button></li>)}</ul>
-          </div>
-        )}
+    <section className={`chat${atHome ? ' home' : ''}`} aria-label="Chat with Genie" inert={hidden}>
+      {atHome ? <><TableScene /><div className="hero">{greeting}</div></> : (
+        <section className="guide" aria-label="Genie guide">
+          <img src="/icon.svg" alt="" width={34} height={34} />
+          <p>{voice.listening ? 'Listening. Check the text, then press Send.' : guidance(activity, cart, order)}</p>
+          <button type="button" className="link" disabled={busy} onClick={() => { voice.hush(); started.current = true; setTurns([]); setConversation(null); setPreview(null); onActivity({ phase: 'start' }); }}>New chat</button>
+        </section>
+      )}
+      <div className="messages" hidden={atHome}>
+        {turns.length === 0 && !atHome && <div className="welcome">{greeting}{wishes}</div>}
         {turns.map((t) => (
           <article key={t.turn_id}>
-            <p className="mine">{t.text === '[confirm]' ? 'Confirmed the order' : t.text === '[decline]' ? 'Not now' : t.text}</p>
+            <p className="mine">{t.text === '[confirm]' ? 'Confirmed the order' : t.text === '[decline]' ? 'Not now' : t.text === '[auto]' ? 'Auto-order' : t.text}</p>
             <div className="genie">
               {t.events.map((e, i) => {
                 if (e.type === 'text') return <p key={i} className="said">{e.text}</p>;
@@ -201,10 +246,13 @@ export function Chat({ cart, onCart, busy, setBusy, checkoutRef, activity, onAct
                   return (
                     <ul key={i} className="options">
                       {e.dishes.map((d) => (
-                        <li key={d.dish_id} className="bill">
+                        <li key={d.dish_id} className="with-photo">
+                          <Photo name={d.name} />
+                          <div>
                           <div className="line"><strong>{d.name}</strong><span>{inr(d.price)}, {d.eta_minutes} min</span></div>
                           <DishFacts item={d} />
                           {latest && <button className="quiet" disabled={busy} onClick={() => say(String(e.dishes.indexOf(d) + 1))}>Choose<span className="sr"> {d.name}</span></button>}
+                          </div>
                         </li>
                       ))}
                     </ul>
@@ -213,7 +261,7 @@ export function Chat({ cart, onCart, busy, setBusy, checkoutRef, activity, onAct
                 if (e.type === 'order') return <OrderCard key={i} initial={e.order} onStatus={onOrder} onTrack={onTrack} />;
                 if (e.type === 'preview') {
                   return (
-                    <PreviewCard key={i} preview={e.preview} current={e.preview.display_id === preview} cart={cart} busy={busy} onStale={onStale} onMenu={onMenu} onRefresh={() => say('checkout')}
+                    <PreviewCard key={i} preview={e.preview} current={e.preview.display_id === preview} auto={auto && e.preview.display_id === fresh} hold={!online || voice.listening || draft.trim() !== ''} cart={cart} busy={busy} onStale={onStale} onMenu={onMenu} onRefresh={() => say('checkout')}
                       onAnswer={(type) => void run({ ...base(), action: { type, display_id: e.preview.display_id } }, `[${type}]`)} />
                   );
                 }
@@ -230,18 +278,11 @@ export function Chat({ cart, onCart, busy, setBusy, checkoutRef, activity, onAct
       <p className="sr" role="status" aria-live="polite">{status}</p>
       {!online && <p className="notice" role="alert">You are offline. Messages will not send until you reconnect.</p>}
       <div className="bottom">
-        {turns.length > 0 && (
-          <div className="above">
-            <div className="chips" role="group" aria-label="Suggestions">
-              {!busy && CHIPS[activity.phase]?.map((c) => <button key={c} disabled={!online} onClick={() => say(c)}>{c}</button>)}
-            </div>
-            <button type="button" className="link" disabled={busy} onClick={() => { voice.hush(); started.current = true; setTurns([]); setConversation(null); setPreview(null); onActivity({ phase: 'start' }); }}>New chat</button>
-          </div>
-        )}
+        {!busy && CHIPS[activity.phase] && <div className="chips" role="group" aria-label="Suggestions">{CHIPS[activity.phase]!.map((c) => <button key={c} disabled={!online} onClick={() => say(c)}>{c}</button>)}</div>}
         {voice.problem && <p className="notice" role="alert">{voice.problem}</p>}
         <form className="composer" onSubmit={submit}>
           <label className="sr" htmlFor="message">Message to Genie</label>
-          <input id="message" value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={1000} placeholder={voice.listening ? 'Listening…' : 'I feel like eating…'} autoComplete="off" />
+          <input id="message" value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={1000} placeholder={voice.listening ? 'Listening…' : 'Spicy paneer under ₹300'} autoComplete="off" />
           {canListen && (
             <button type="button" className="quiet mic" aria-pressed={voice.listening} disabled={busy} onClick={voice.toggleListening} title="Your browser's speech service turns your voice into text">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
@@ -250,7 +291,13 @@ export function Chat({ cart, onCart, busy, setBusy, checkoutRef, activity, onAct
           )}
           <button className="primary" disabled={busy || !online || !draft.trim()}>Send</button>
         </form>
+        {atHome && wishes}
+        <div className="auto">
+          <button type="button" role="switch" aria-checked={auto} disabled={switching} onClick={flip}><i />Auto-order</button>
+          <p>{auto ? `On. Genie places orders up to ${inr(HIGH_VALUE_THRESHOLD)} for you, and you can stop each one.` : 'Off. Genie asks before every order.'}</p>
+        </div>
       </div>
+      {atHome && home}
     </section>
   );
 }

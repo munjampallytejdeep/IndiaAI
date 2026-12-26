@@ -5,13 +5,13 @@ import { ApiError, api, type Meta } from './api.ts';
 import { CartPanel, inr } from './cart.tsx';
 import { Chat } from './chat.tsx';
 import { AuthPage, DIET_LABEL, ProfileEditor, allergenLabel } from './profile.tsx';
-import { Guide, type Activity } from './guide.tsx';
+import { Tracker, type Activity } from './guide.tsx';
+import { Home, type MenuStart } from './home.tsx';
 import { MenuBrowser } from './menu.tsx';
+import { Credits } from './photo.tsx';
 import { canSpeak, useVoice } from './voice.ts';
 import { isOver, useTracking } from './tracking.tsx';
-import { WorldProvider } from './world.tsx';
-import '@fontsource-variable/anek-latin/index.css';
-import '@fontsource/shrikhand/400.css';
+import '@fontsource-variable/anek-latin/standard.css';
 import './theme.css';
 
 function App() {
@@ -48,7 +48,7 @@ function Shop({ profile, setProfile, meta }: { profile: Profile; setProfile: (p:
   const voice = useVoice(setDraft);
   const [trace, setTrace] = useState(false);
   /** Counts openings, so the menu starts fresh each time. */
-  const [menu, setMenu] = useState(0);
+  const [menu, setMenu] = useState<{ n: number; start: MenuStart }>({ n: 0, start: null });
   const onOrder = useCallback((next: Order) => setOrders((all) => {
     const old = all[next.order_id];
     return old && (old.updated_at > next.updated_at || old.status === next.status) ? all : { ...all, [next.order_id]: next };
@@ -63,19 +63,21 @@ function Shop({ profile, setProfile, meta }: { profile: Profile; setProfile: (p:
   const cartDialog = useRef<HTMLDialogElement>(null);
   const profileDialog = useRef<HTMLDialogElement>(null);
   const menuDialog = useRef<HTMLDialogElement>(null);
-  const openMenu = useCallback(() => { cartDialog.current?.close(); setMenu((n) => n + 1); menuDialog.current?.showModal(); }, []);
+  const creditsDialog = useRef<HTMLDialogElement>(null);
+  const openMenu = useCallback((start: MenuStart = null) => { cartDialog.current?.close(); setMenu((m) => ({ n: m.n + 1, start })); menuDialog.current?.showModal(); }, []);
+  const browse = useCallback(() => openMenu(), [openMenu]);
   useEffect(() => { api.cart().then(setCart).catch(() => {}); }, [profile.version]);
   // Late responses must not overwrite a newer cart.
   const onCart = useCallback((next: Cart) => setCart((old) => (old && old.version > next.version ? old : next)), []);
   const count = cart?.items.reduce((n, i) => n + i.quantity, 0) ?? 0;
-  const reviewing = activity.phase === 'approve' || activity.phase === 'approve_again';
+  const reviewing = activity.phase === 'approve' || activity.phase === 'approve_again' || activity.phase === 'auto';
   const review = () => { cartDialog.current?.close(); menuDialog.current?.close(); checkout.current(); };
-  const panel = <CartPanel cart={cart} busy={busy} reviewing={reviewing} onChange={onCart} onCheckout={review} onMenu={openMenu} />;
+  const panel = <CartPanel cart={cart} busy={busy} reviewing={reviewing} auto={profile.auto_order} onChange={onCart} onCheckout={review} onMenu={browse} />;
 
   return (
     <div className={`shop${full ? ' full' : ''}`}>
       <header inert={full}>
-        <h1 className="brand">Twiggy Genie</h1>
+        <h1 className="brand"><img src="/icon.svg" alt="" width={32} height={32} />Twiggy Genie</h1>
         <div className="prefs" role="group" aria-label="Your preferences">
           <div><span>{profile.city}</span><span>{DIET_LABEL[profile.diet]}</span>
           {profile.allergens.length > 0 && <span>{`No ${profile.allergens.map(allergenLabel).join(', ')}`}</span>}
@@ -88,22 +90,28 @@ function Shop({ profile, setProfile, meta }: { profile: Profile; setProfile: (p:
           <button className="link" onClick={() => void api.logout().catch(() => {}).then(() => setProfile(null))}>Log out</button>
         </nav>
       </header>
-      <main className={`columns${tracked ? ' tracking' : reviewing ? ' approving' : ''}`}>
-        <Guide activity={activity} cart={cart} tracked={tracked} tracking={tracking} wide={full} onWide={setWide} onClose={() => { setWide(false); setMap('closed'); }} listening={voice.listening} />
-        <Chat cart={cart} onCart={onCart} busy={busy} setBusy={setBusy} checkoutRef={checkout} activity={activity} onActivity={onActivity} trace={trace} onMenu={openMenu}
-          onOrder={onOrder} onTrack={setMap} hidden={full} draft={draft} setDraft={setDraft} voice={voice} />
+      <main className={`columns${tracked ? ' tracking' : ''}`}>
+        {tracked && <Tracker order={tracked} tracking={tracking} meta={meta} wide={full} onWide={setWide} onClose={() => { setWide(false); setMap('closed'); }} />}
+        <Chat cart={cart} onCart={onCart} busy={busy} setBusy={setBusy} checkoutRef={checkout} activity={activity} onActivity={onActivity} trace={trace} onMenu={browse}
+          onOrder={onOrder} onTrack={setMap} hidden={full} draft={draft} setDraft={setDraft} voice={voice} order={tracked?.status ?? null}
+          auto={profile.auto_order} onAuto={async (on) => setProfile(await api.saveProfile({ auto_order: on }))}
+          home={<><Home cart={cart} onCart={onCart} version={profile.version} onMenu={openMenu} /><footer className="foot"><p>Demo only. No real food is delivered.</p><button className="link" onClick={() => creditsDialog.current?.showModal()}>Photo and map credits</button></footer></>} />
         {(!tracked || count > 0) && <aside aria-label="Cart" inert={full}><h2>Your cart</h2>{panel}</aside>}
       </main>
       <div className="bar" inert={full}>
-        <button className="quiet" onClick={openMenu}>Menu</button>
+        <button className="quiet" onClick={browse}>Menu</button>
         <button className="primary" hidden={!count} onClick={() => cartDialog.current?.showModal()}>Cart, {count} {count === 1 ? 'item' : 'items'}, {inr(cart?.total ?? 0)}</button>
       </div>
       <dialog ref={menuDialog} className="menu" aria-labelledby="menu-title">
-        {menu > 0 && <MenuBrowser key={menu} cart={cart} onCart={onCart} onClose={() => menuDialog.current?.close()} onReview={review} />}
+        {menu.n > 0 && <MenuBrowser key={menu.n} start={menu.start} auto={profile.auto_order} cart={cart} onCart={onCart} onClose={() => menuDialog.current?.close()} onReview={review} />}
       </dialog>
       <dialog ref={cartDialog} className="drawer" aria-labelledby="drawer-title">
         <div className="line"><h2 id="drawer-title">Your cart</h2><button className="quiet" onClick={() => cartDialog.current?.close()}>Close</button></div>
         {panel}
+      </dialog>
+      <dialog ref={creditsDialog} aria-labelledby="credits-title">
+        <div className="line"><h2 id="credits-title">Photo and map credits</h2><button className="quiet" onClick={() => creditsDialog.current?.close()}>Close</button></div>
+        <Credits />
       </dialog>
       <dialog ref={profileDialog} aria-labelledby="profile-title">
         <h2 id="profile-title">Your preferences</h2>
@@ -118,4 +126,4 @@ function Shop({ profile, setProfile, meta }: { profile: Profile; setProfile: (p:
   );
 }
 
-createRoot(document.getElementById('root')!).render(<StrictMode><WorldProvider><App /></WorldProvider></StrictMode>);
+createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);

@@ -2,14 +2,16 @@ import { useEffect, useState } from 'react';
 import { CUISINES, type Cart, type MenuData, type SearchData } from '@twiggy/contracts';
 import { ApiError, api } from './api.ts';
 import { Counter, DishFacts, inr, useCartEdit } from './cart.tsx';
+import type { MenuStart } from './home.tsx';
+import { Photo } from './photo.tsx';
 
 const failure = (e: unknown) => (e instanceof ApiError ? e.message : 'Could not load this. Try again.');
 /** Reasons that no change of budget can lift. */
 const UNSAFE = new Set(['DIET_BLOCKED', 'ALLERGEN_BLOCKED']);
 
-function Restaurants({ onPick }: { onPick: (id: string, name: string) => void }) {
+function Restaurants({ first, onPick }: { /** Cuisine to start with. */ first: string; onPick: (id: string, name: string) => void }) {
   const [query, setQuery] = useState('');
-  const [cuisine, setCuisine] = useState('');
+  const [cuisine, setCuisine] = useState(first);
   const [found, setFound] = useState<SearchData['restaurants'] | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -37,7 +39,7 @@ function Restaurants({ onPick }: { onPick: (id: string, name: string) => void })
           {found?.map((r) => (
             <li key={r.restaurant_id}>
               <button onClick={() => onPick(r.restaurant_id, r.name)}>
-                <strong>{r.name}</strong><span>{r.cuisine}, rated {r.rating.toFixed(1)}</span>
+                <Photo name={r.matching_dishes[0]?.name ?? ''} /><span className="card-text"><strong>{r.name}</strong><span className="hint">{r.cuisine}, {r.rating.toFixed(1)} rating</span></span>
               </button>
             </li>
           ))}
@@ -74,6 +76,7 @@ function Dishes({ id, cart, onCart }: { id: string; cart: Cart | null; onCart: (
         <ul className="dishes">
           {shown.map((d) => (
             <li key={d.dish_id}>
+              <Photo name={d.name} />
               <div><strong>{d.name}</strong><DishFacts item={d} /></div>
               <span className="price">{inr(d.price)}</span>
               <Counter name={d.name} count={cart?.items.find((i) => i.dish_id === d.dish_id)?.quantity ?? 0} disabled={saving || !menu.is_open} onCount={(n) => setCount(d.dish_id, n)} />
@@ -88,9 +91,11 @@ function Dishes({ id, cart, onCart }: { id: string; cart: Cart | null; onCart: (
 }
 
 /** Browse and fill the cart by hand. Every change goes through the same cart rules as the chat. */
-export function MenuBrowser({ cart, onCart, onClose, onReview }: { cart: Cart | null; onCart: (c: Cart) => void; onClose: () => void; onReview: () => void }) {
-  const [place, setPlace] = useState(cart?.restaurant_id ?? null);
-  const [title, setTitle] = useState(cart?.restaurant_name ?? '');
+export function MenuBrowser({ start, auto, cart, onCart, onClose, onReview }: { start: MenuStart; auto: boolean; cart: Cart | null; onCart: (c: Cart) => void; onClose: () => void; onReview: () => void }) {
+  // Where the customer asked to go, or else the restaurant already in the cart.
+  const place0 = start && 'id' in start ? start : start || !cart?.restaurant_id ? null : { id: cart.restaurant_id, name: cart.restaurant_name ?? '' };
+  const [place, setPlace] = useState(place0?.id ?? null);
+  const [title, setTitle] = useState(place0?.name ?? '');
   const count = cart?.items.reduce((n, i) => n + i.quantity, 0) ?? 0;
   return (
     <>
@@ -101,10 +106,10 @@ export function MenuBrowser({ cart, onCart, onClose, onReview }: { cart: Cart | 
           <button className="quiet" onClick={onClose}>Close</button>
         </div>
       </header>
-      {place ? <Dishes key={place} id={place} cart={cart} onCart={onCart} /> : <Restaurants onPick={(id, name) => { setPlace(id); setTitle(name); }} />}
+      {place ? <Dishes key={place} id={place} cart={cart} onCart={onCart} /> : <Restaurants first={start && 'cuisine' in start ? start.cuisine : ''} onPick={(id, name) => { setPlace(id); setTitle(name); }} />}
       <footer className="line">
         <strong role="status">{count ? `${count} ${count === 1 ? 'item' : 'items'}, ${inr(cart!.total)}` : 'Nothing added yet'}</strong>
-        <button className="primary" disabled={!count} onClick={onReview}>Review order</button>
+        <button className="primary" disabled={!count} onClick={onReview}>{auto ? 'Order now' : 'Review order'}</button>
       </footer>
     </>
   );
