@@ -89,14 +89,14 @@ const STEP_NAMES = ['Account', 'Place', 'Food', 'Ordering'];
 /** What Genie says beside each step. */
 const HOST_LINES = ['Good to meet you. What should I use to log you in?', 'Where should I bring your food?', 'What do you eat? I will follow it on every order.', 'Shall I order by myself, or ask you first?'];
 
-export function AuthPage({ meta, onReady }: { meta: Meta | null; onReady: (p: Profile) => void }) {
+export function AuthPage({ meta, onReady }: { meta: Meta | null; /** The second value is true for a new account. */ onReady: (p: Profile, isNew: boolean) => void }) {
   const [mode, setMode] = useState<'login' | 'signup'>('login');
   const [step, setStep] = useState(0);
   const [shown, setShown] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const { error, busy, submit } = useSubmit(async (data) => {
     const [email, password] = [String(data.get('email')), String(data.get('password'))];
-    onReady(mode === 'login' ? await api.login(email, password) : await api.signup({ email, password, auto_order: data.get('auto_order') === 'on', ...(await readProfile(data)) }));
+    onReady(mode === 'login' ? await api.login(email, password) : await api.signup({ email, password, auto_order: data.get('auto_order') === 'on', ...(await readProfile(data)) }), mode === 'signup');
   });
   useEffect(() => { if (step > 0) form.current?.querySelector<HTMLElement>('.step.now input')?.focus(); }, [step]);
 

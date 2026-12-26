@@ -20,7 +20,9 @@ Two cost ₹544. The cart stays at one and Genie explains the ₹300 limit. "Rai
 
 One message can name up to three dishes. Genie prefers one restaurant that has them all. A dish that is only sold elsewhere becomes a **separate order** from that restaurant, up to five restaurants at a time. The bill lists each order with its own time and price, and one yes confirms them all. If they come to more than ₹2,000 together, Genie asks twice. The saved budget applies to each order; a limit stated in the chat covers all of them together. If one order cannot be placed, Genie says which one and keeps its dishes in the cart.
 
-**Browse menu** lists every restaurant in the city that has something for the saved diet and allergies, whatever the budget. Closed ones are marked. Searching for a dish there lists it at every restaurant, ready to add. If a dish passes the budget, the app says so and offers to raise the limit for that meal. The tool calls behind each reply are hidden by default: open **Change** and tick *Show the steps Genie took*.
+**Browse menu** lists every restaurant in the city that has something for the saved diet and allergies, whatever the budget. Closed ones are marked. Searching for a dish there lists it at every restaurant, ready to add. If a dish passes the budget, the app says so and offers to raise the limit for that meal.
+
+**Genie as guide.** A new customer gets a six-step tour in which Genie points at each part of the page; **Tour** in the header repeats it. The home page is a conversation: Genie asks for a taste, a budget and a time, and the answers become an ordinary message. The line under the header shows all eight stages from the wish to the door and who is working now: the customer, Genie, the restaurant or the rider. *What Genie did* lists the real tool calls behind each reply. Genie announces each delivery stage, aloud if the voice is on, and as a browser alert if the customer pressed **Alert me** and the page is in the background.
 
 **Auto-order.** Each customer chooses how Genie orders. *Ask me first* waits for a yes, as above. *Order it for me* needs one sentence: Genie picks the dish, shows the bill for 6 seconds with a **Stop** button, places the order and follows it to delivery. The rules:
 
@@ -111,7 +113,7 @@ Local results, 26 December 2026, Windows 11, Node 26.10, PostgreSQL 18.4:
 | --- | --- |
 | Types and lint | Clean |
 | Unit and integration tests | 170 of 170 passed, on real PostgreSQL and HTTP |
-| Browser tests, including a server restart mid-order, a slow city list, Auto-order, a cart with several dishes, three orders from three restaurants, the full restaurant list, layout alignment, map tracking, voice input, Genie on every page and no-3D fallback | 21 of 21 passed |
+| Browser tests, including a server restart mid-order, a slow city list, Auto-order, a cart with several dishes, three orders from three restaurants, the full restaurant list, the tour, ordering by three taps, layout alignment, map tracking, voice input, Genie on every page and no-3D fallback | 23 of 23 passed |
 | SDK client journey, `test:mcp` | 7 of 7 passed |
 | MCP Inspector 2.13.0 (CLI mode) | 8 tools, 8 input and 8 output schemas; D0010 `ALLERGEN_BLOCKED`, D0002 `DIET_BLOCKED`, D0001 ₹343 |
 | Gemini adapter | Request and response handling tested against a stubbed network only |
@@ -161,7 +163,7 @@ One long-running container serves the UI, API, MCP and the order simulator. It n
 - Allergen data is what the catalogue declares. It says nothing about cross-contact.
 - Allergens outside the seven catalogue values cannot be checked. Genie says so and asks how to continue.
 - The tracking map shows real streets, water and parks from OpenStreetMap, stored with the app, so no address is sent to a map service. The rider follows a route along real main roads, but the ride itself is simulated on the demo clock, one end of the route may be the nearest main road, and the buildings are illustrative. An address outside the mapped area gets a straight line. `GET /api/orders/:id/route` serves the trip to the order's owner only and is not an MCP tool.
-- Dish photos show the named dish, not a restaurant's own plate. They come from Wikimedia Commons under CC0, CC BY and CC BY-SA; the credits dialog at the foot of the home page names every author and licence. The 3D table uses CC0 scans from Poly Haven. Genie's figure and movement come from Microsoft Rocketbox ([MIT licence](apps/web/public/genie/LICENSE.txt)); the clothes, turban and smoke were made for this site.
+- Dish photos show the named dish, not a restaurant's own plate. They come from Wikimedia Commons under CC0, CC BY and CC BY-SA; the credits dialog on the home page names every author and licence. The 3D table uses CC0 scans from Poly Haven. Genie's figure and movement come from Microsoft Rocketbox ([MIT licence](apps/web/public/genie/LICENSE.txt)); the clothes, turban and smoke were made for this site.
 - Genie ([genie.tsx](apps/web/src/genie.tsx), [three/genie.ts](apps/web/src/three/genie.ts)) only acts out what has already happened on the page. The figure cannot order, approve or report anything. Lip movement follows the browser's voice when "Voice on" is chosen, and an ordinary speaking pace when it is off.
 - 3D scenes ([three/](apps/web/src/three/)) are decoration or repeat what is written beside them. The page works the same without WebGL, and they stay still when the system asks for reduced motion.
 - Voice is optional and uses the browser's own speech features, so some browsers send microphone audio to their vendor. Speech only fills the message box; the customer still presses Send. It was tested with a stand-in recogniser, not a real microphone.

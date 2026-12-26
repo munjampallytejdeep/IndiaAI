@@ -6,8 +6,10 @@ import { CartPanel, countOf, inr, plural } from './cart.tsx';
 import { Chat } from './chat.tsx';
 import { AuthPage, DIET_LABEL, ProfileEditor, allergenLabel } from './profile.tsx';
 import { genie } from './genie.tsx';
-import { Tracker, type Activity } from './guide.tsx';
-import { Home, type MenuStart } from './home.tsx';
+import { STATUS_LINE, Tracker, type Activity } from './guide.tsx';
+import type { MenuStart } from './ask.tsx';
+import { Rail } from './journey.tsx';
+import { Tour, tourSeen } from './tour.tsx';
 import { MenuBrowser } from './menu.tsx';
 import { Credits } from './photo.tsx';
 import { canSpeak, useVoice } from './voice.ts';
@@ -19,6 +21,7 @@ function App() {
   const [meta, setMeta] = useState<Meta | null>(null);
   const [profile, setProfile] = useState<Profile | null | undefined>(undefined);
   const [failure, setFailure] = useState('');
+  const [isNew, setIsNew] = useState(false);
   const load = useCallback(() => {
     setFailure('');
     // Sign-up needs the city list, so keep trying.
@@ -33,11 +36,14 @@ function App() {
   useEffect(load, [load]);
   if (failure) return <main className="plain"><h1>Twiggy Genie</h1><p className="error" role="alert">{failure}</p><button className="primary" onClick={load}>Try again</button></main>;
   if (profile === undefined) return <main className="plain"><p className="sr">Loading</p></main>;
-  if (profile === null) return <AuthPage meta={meta} onReady={setProfile} />;
-  return <Shop profile={profile} setProfile={setProfile} meta={meta} />;
+  if (profile === null) return <AuthPage meta={meta} onReady={(p, n) => { setIsNew(n); setProfile(p); }} />;
+  return <Shop welcome={isNew || !tourSeen()} profile={profile} setProfile={setProfile} meta={meta} />;
 }
 
-function Shop({ profile, setProfile, meta }: { profile: Profile; setProfile: (p: Profile | null) => void; meta: Meta | null }) {
+/** Alerts are optional and never asked for before the customer presses the button. */
+const mayAlert = () => ('Notification' in window ? Notification.permission : 'denied');
+
+function Shop({ welcome, profile, setProfile, meta }: { /** Start with Genie showing the page. */ welcome: boolean; profile: Profile; setProfile: (p: Profile | null) => void; meta: Meta | null }) {
   const [cart, setCart] = useState<Cart | null>(null);
   const [busy, setBusy] = useState(false);
   const [activity, setActivity] = useState<Activity>({ phase: 'start' });
@@ -47,7 +53,8 @@ function Shop({ profile, setProfile, meta }: { profile: Profile; setProfile: (p:
   const [wide, setWide] = useState(false);
   const [draft, setDraft] = useState('');
   const voice = useVoice(setDraft);
-  const [trace, setTrace] = useState(false);
+  const [tour, setTour] = useState(welcome);
+  const [alerts, setAlerts] = useState(mayAlert);
   /** Counts openings, so the menu starts fresh each time. */
   const [menu, setMenu] = useState<{ n: number; start: MenuStart }>({ n: 0, start: null });
   const onOrder = useCallback((next: Order) => setOrders((all) => {
@@ -89,6 +96,21 @@ function Shop({ profile, setProfile, meta }: { profile: Profile; setProfile: (p:
     else if (status === 'OUT_FOR_DELIVERY') genie.move('wave');
     else genie.move('idle');
   }, [activity, status]);
+  // Genie announces every step of every order that happens while the page is open.
+  const known = useRef<Record<string, Order['status']>>({});
+  const speaker = useRef(voice);
+  useEffect(() => { speaker.current = voice; });
+  useEffect(() => {
+    for (const o of Object.values(orders)) {
+      const old = known.current[o.order_id];
+      known.current[o.order_id] = o.status;
+      if (!old || old === o.status) continue;
+      const line = `${o.restaurant_name}: ${STATUS_LINE[o.status]}`;
+      if (speaker.current.aloud) speaker.current.speak(line); else genie.say(line);
+      if (document.hidden && mayAlert() === 'granted') { try { new Notification('Twiggy Genie', { body: line, tag: o.order_id, icon: '/icon.svg' }); } catch { /* some phones allow alerts only from installed apps */ } }
+    }
+  }, [orders]);
+  useEffect(() => { document.title = status ? `${STATUS_LINE[status].split('.')[0]} | Twiggy Genie` : 'Twiggy Genie'; }, [status]);
   const before = useRef<number | null>(null);
   useEffect(() => {
     if (cart && before.current !== null && count > before.current && !busy) genie.react('glad', 'nod');
@@ -110,15 +132,17 @@ function Shop({ profile, setProfile, meta }: { profile: Profile; setProfile: (p:
         <nav aria-label="Account">
           {meta?.model.provider === 'scripted' && <span className="tag">Scripted demo</span>}
           {meta && !meta.model.ready && <span className="tag">Chat model not configured</span>}
+          <button className="link" onClick={() => setTour(true)}>Tour</button>
           <button className="link" onClick={() => void api.logout().catch(() => {}).then(() => setProfile(null))}>Log out</button>
         </nav>
       </header>
+      {!full && <Rail activity={activity} items={count} order={tracked?.status ?? null} auto={profile.auto_order} onAlerts={tracked && !isOver(tracked.status) && alerts === 'default' ? () => void Notification.requestPermission().then(setAlerts) : null} />}
       <main className={`columns${tracked ? ' tracking' : ''}`}>
         {tracked && <Tracker order={tracked} others={byAge.filter((o) => o === tracked || !isOver(o.status))} onPick={setMap} tracking={tracking} meta={meta} wide={full} onWide={setWide} onClose={() => { setWide(false); setMap('closed'); }} />}
-        <Chat cart={cart} onCart={onCart} busy={busy} setBusy={setBusy} checkoutRef={checkout} activity={activity} onActivity={onActivity} trace={trace} onMenu={browse}
+        <Chat cart={cart} onCart={onCart} busy={busy} setBusy={setBusy} checkoutRef={checkout} activity={activity} onActivity={onActivity} onMenu={browse}
           onOrder={onOrder} onTrack={setMap} hidden={full} draft={draft} setDraft={setDraft} voice={voice} order={tracked?.status ?? null}
           auto={profile.auto_order} onAuto={async (on) => setProfile(await api.saveProfile({ auto_order: on }))}
-          home={<><Home cart={cart} onCart={onCart} city={profile.city} budget={profile.budget} version={profile.version} onMenu={openMenu} /><footer className="foot"><p>Demo only. No real food is delivered.</p><button className="link" onClick={() => creditsDialog.current?.showModal()}>Photo and map credits</button></footer></>} />
+          city={profile.city} budget={profile.budget} onCredits={() => creditsDialog.current?.showModal()} />
         {(!tracked || count > 0) && <aside aria-label="Cart" inert={full}><h2>Your cart</h2>{panel}</aside>}
       </main>
       <div className="bar" inert={full}>
@@ -139,12 +163,12 @@ function Shop({ profile, setProfile, meta }: { profile: Profile; setProfile: (p:
       <dialog ref={profileDialog} aria-labelledby="profile-title">
         <h2 id="profile-title">Your preferences</h2>
         <ProfileEditor key={profile.version} profile={profile} meta={meta} onClose={() => profileDialog.current?.close()} onSaved={(p) => { setProfile(p); profileDialog.current?.close(); }} />
-        <fieldset className="switches">
-          <legend>Chat</legend>
+        <fieldset className="switches" hidden={!canSpeak}>
+          <legend>Voice</legend>
           {canSpeak && <label><input type="checkbox" checked={voice.aloud} onChange={voice.toggleAloud} />Read replies aloud</label>}
-          <label><input type="checkbox" checked={trace} onChange={(e) => setTrace(e.target.checked)} />Show the steps Genie took</label>
         </fieldset>
       </dialog>
+      {tour && <Tour voice={voice} onClose={() => setTour(false)} />}
     </div>
   );
 }

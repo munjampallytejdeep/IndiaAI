@@ -1,14 +1,14 @@
 import { useEffect } from 'react';
-import { cartsIn, type Cart, type Order, type OrderStatus } from '@twiggy/contracts';
+import { cartsIn, type Cart, type Order, type OrderStatus, type ToolName } from '@twiggy/contracts';
 import type { Meta } from './api.ts';
 import { TripMap } from './scene.tsx';
 import { TripPanel, type Tracking } from './tracking.tsx';
 
 /** Where the customer is. Worked out from real results, never from what a model says. */
 export type Phase = 'start' | 'working' | 'answer' | 'choose' | 'approve' | 'approve_again' | 'auto' | 'stale' | 'tracking' | 'problem';
-export interface Activity { phase: Phase; doing?: string }
+export interface Activity { phase: Phase; doing?: string; tool?: ToolName }
 
-const STATUS_LINE: Record<OrderStatus, string> = {
+export const STATUS_LINE: Record<OrderStatus, string> = {
   PLACED: 'Your order is in. You can still cancel it.',
   ACCEPTED: 'The restaurant accepted your order.',
   PREPARING: 'Your food is being cooked.',

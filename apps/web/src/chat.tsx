@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type RefObject } from 'react';
 import { HIGH_VALUE_THRESHOLD, totalOf } from '@twiggy/contracts';
 import type { Cart, ChatEvent, ChatRequest, DisplayedPreview, Order, OrderStatus } from '@twiggy/contracts';
 import { ApiError, api } from './api.ts';
+import { Ask } from './ask.tsx';
 import { DishFacts, Items, OrderCard, byName, inr, linesOf, stateOf } from './cart.tsx';
 import { GeniePlace, genie, useTip } from './genie.tsx';
 import { guidance, type Activity } from './guide.tsx';
@@ -14,13 +15,6 @@ const TOOL_LABEL: Record<string, string> = {
   search_restaurants: 'Searching restaurants', get_menu: 'Reading the menu', add_to_cart: 'Updating the cart', view_cart: 'Checking the cart',
   preview_order: 'Preparing a preview', place_order: 'Placing the order', track_order: 'Checking the order', cancel_order: 'Cancelling the order',
 };
-/** Short label, full request, picture. */
-const CRAVINGS: [string, string, string][] = [
-  ['Spicy, under ₹300', 'Something spicy under ₹300 that arrives in 30 minutes', 'Kadai Paneer'],
-  ['Mild South Indian', 'Something mild from a South Indian place', 'Idli Sambar'],
-  ['Kuch teekha veg', '₹300 ke andar kuch teekha veg, moongfali nahi', 'Pav Bhaji'],
-  ['A crisp dosa', 'mysore masala dosa', 'Masala Dosa'],
-];
 /** What just happened, for the guide. Based on the events themselves. */
 function outcome(events: ChatEvent[], auto: boolean): Activity {
   const has = (type: ChatEvent['type']) => events.some((e) => e.type === type);
@@ -135,23 +129,27 @@ function PreviewCard({ preview, current, auto, hold, cart, busy, onAnswer, onRef
   );
 }
 
-function Trace({ events }: { events: ChatEvent[] }) {
+/** What Genie did for this message, one line per real step. Open on the newest reply, folded on older ones. */
+function Steps({ events, latest }: { events: ChatEvent[]; latest: boolean }) {
   const ends = events.filter((e) => e.type === 'tool_end');
   const running = events.filter((e) => e.type === 'tool_start').find((s) => !ends.some((e) => e.call === s.call));
   if (!ends.length && !running) return null;
   return (
-    <details className="trace">
-      <summary>{running ? `${TOOL_LABEL[running.tool]}…` : 'How I did this'}</summary>
-      <ol>{ends.map((e) => <li key={e.call} className={e.ok ? '' : 'failed'}><code>{e.tool}</code> {e.summary} <span className="hint">{e.ms} ms</span></li>)}</ol>
+    <details className="trace" open={latest}>
+      <summary>What Genie did</summary>
+      <ol>
+        {ends.map((e, i) => <li key={e.call} className={e.ok ? '' : 'failed'} style={{ animationDelay: `${i * 0.18}s` }} title={`${e.tool}, ${e.ms} ms`}><strong>{TOOL_LABEL[e.tool]}</strong><span>{e.summary}</span></li>)}
+        {running && <li className="running"><strong>{TOOL_LABEL[running.tool]}…</strong></li>}
+      </ol>
     </details>
   );
 }
 
-export function Chat({ cart, onCart, busy, setBusy, checkoutRef, activity, onActivity, onOrder, onTrack, hidden, draft, setDraft, voice, trace, onMenu, auto, onAuto, order, home }: {
+export function Chat({ cart, onCart, busy, setBusy, checkoutRef, activity, onActivity, onOrder, onTrack, hidden, draft, setDraft, voice, onMenu, auto, onAuto, order, city, budget, onCredits }: {
   cart: Cart | null; onCart: (c: Cart) => void; busy: boolean; setBusy: (b: boolean) => void; checkoutRef: RefObject<() => void>;
   activity: Activity; onActivity: (a: Activity) => void; onOrder: (o: Order) => void; onTrack: (id: string) => void; hidden: boolean; draft: string; setDraft: (s: string) => void; voice: ReturnType<typeof useVoice>;
-  /** Show the tool calls behind each reply. */ trace: boolean; onMenu: () => void;
-  auto: boolean; onAuto: (on: boolean) => Promise<void>; /** Status of the order on the map. */ order: OrderStatus | null; /** Shown under the message box until a conversation starts. */ home: ReactNode;
+  onMenu: () => void; city: string; budget: number; onCredits: () => void;
+  auto: boolean; onAuto: (on: boolean) => Promise<void>; /** Status of the order on the map. */ order: OrderStatus | null;
 }) {
   const [turns, setTurns] = useState<TurnView[]>([]);
   const [conversation, setConversation] = useState<string | null>(null);
@@ -204,7 +202,7 @@ export function Chat({ cart, onCart, busy, setBusy, checkoutRef, activity, onAct
     try {
       await api.chat(request, (event) => {
         seen.push(event);
-        if (event.type === 'tool_start') onActivity({ phase: 'working', doing: TOOL_LABEL[event.tool] });
+        if (event.type === 'tool_start') onActivity({ phase: 'working', doing: TOOL_LABEL[event.tool], tool: event.tool });
         patch((t) => ({ ...t, events: [...t.events, event] }));
         if (event.type === 'conversation') setConversation(event.conversation_id);
         if (event.type === 'cart') onCart(event.cart);
@@ -246,40 +244,30 @@ export function Chat({ cart, onCart, busy, setBusy, checkoutRef, activity, onAct
   const atHome = turns.length === 0 && !order;
   const roomy = useSyncExternalStore(onRoomy, () => ROOMY.matches);
   const beside = !atHome && !order && roomy;
-  /** Away from the banner, Genie follows in the corner. */
-  const banner = useRef<HTMLDivElement>(null);
-  const [away, setAway] = useState(false);
-  useEffect(() => {
-    if (!atHome || !banner.current) return;
-    const o = new IntersectionObserver((e) => setAway(!e.at(-1)!.isIntersecting), { threshold: 0.15 });
-    o.observe(banner.current);
-    return () => { o.disconnect(); setAway(false); };
-  }, [atHome]);
-  const greeting = <h2>What would you like to eat?</h2>;
-  const wishes = <ul className="wishes">{CRAVINGS.map(([label, wish, dish]) => <li key={label}><button disabled={busy} onClick={() => say(wish)}><Photo name={dish} />{label}</button></li>)}</ul>;
+  const restart = () => { voice.hush(); started.current = true; setTurns([]); setConversation(null); setPreview(null); onActivity({ phase: 'start' }); };
+  const ask = <Ask city={city} budget={budget} auto={auto} busy={busy} aloud={voice.aloud} speak={voice.speak} onSay={say} />;
   return (
     <section className={`chat${atHome ? ' home' : beside ? ' beside' : ''}`} aria-label="Chat with Genie" inert={hidden}>
       {atHome ? (
         <>
-          <GeniePlace shot="table" />
-          <div className="hero" ref={banner}>{greeting}</div>
+          <GeniePlace shot="welcome" />
           <div className="host"><button type="button" className="tap" aria-label="Wave to Genie" onClick={tap} />{tip && <p className="bubble">{tip}</p>}<Sound voice={voice} /></div>
-          {away && <button type="button" className="corner" aria-label="Talk to Genie" onClick={() => { window.scrollTo({ top: 0 }); document.getElementById('message')?.focus(); }}><GeniePlace shot="bust" /></button>}
         </>
       ) : (
         <section className="guide" aria-label="Genie guide">
           <div className="host"><GeniePlace key={beside ? 'tall' : 'bust'} shot={beside ? 'tall' : 'bust'} /><button type="button" className="tap" aria-label="Wave to Genie" onClick={tap} /></div>
           <p>{tip || (voice.listening ? 'Listening. Check the text, then press Send.' : guidance(activity, cart, order))}</p>
           <Sound voice={voice} />
-          <button type="button" className="link" disabled={busy} onClick={() => { voice.hush(); started.current = true; setTurns([]); setConversation(null); setPreview(null); onActivity({ phase: 'start' }); }}>New chat</button>
+          <button type="button" className="link" disabled={busy} onClick={restart}>New chat</button>
         </section>
       )}
       <div className="messages" hidden={atHome}>
-        {turns.length === 0 && !atHome && <div className="welcome">{greeting}{wishes}</div>}
+        {turns.length === 0 && !atHome && ask}
         {turns.map((t) => (
           <article key={t.turn_id}>
             <p className="mine">{t.text === '[confirm]' ? 'Confirmed the order' : t.text === '[decline]' ? 'Not now' : t.text === '[auto]' ? 'Auto-order' : t.text}</p>
             <div className="genie">
+              <Steps events={t.events} latest={t.turn_id === turns.at(-1)?.turn_id} />
               {t.events.map((e, i) => {
                 if (e.type === 'text') return <p key={i} className="said">{e.text}</p>;
                 if (e.type === 'error') return <p key={i} className="error">{e.message}</p>;
@@ -311,7 +299,6 @@ export function Chat({ cart, onCart, busy, setBusy, checkoutRef, activity, onAct
               })}
               {!t.failed && !t.events.some((e) => e.type === 'done') && <p className="dots" aria-hidden="true"><i /><i /><i /></p>}
               {t.failed && <p className="error">{t.failed.message} <button className="link" disabled={busy} onClick={() => retry(t)}>Try again</button></p>}
-              {trace && <Trace events={t.events} />}
             </div>
           </article>
         ))}
@@ -319,8 +306,11 @@ export function Chat({ cart, onCart, busy, setBusy, checkoutRef, activity, onAct
       </div>
       <p className="sr" role="status" aria-live="polite">{status}</p>
       {!online && <p className="notice" role="alert">You are offline. Messages will not send until you reconnect.</p>}
+      <div className="desk">
+      {atHome && ask}
       <div className="bottom">
-        {!busy && CHIPS[activity.phase] && <div className="chips" role="group" aria-label="Suggestions">{CHIPS[activity.phase]!.map((c) => <button key={c} disabled={!online} onClick={() => say(c)}>{c}</button>)}</div>}
+        {!busy && order === 'DELIVERED' && <div className="chips"><button className="dark" onClick={restart}>Order something new</button></div>}
+        {!busy && order !== 'DELIVERED' && CHIPS[activity.phase] && <div className="chips" role="group" aria-label="Suggestions">{CHIPS[activity.phase]!.map((c) => <button key={c} disabled={!online} onClick={() => say(c)}>{c}</button>)}</div>}
         {voice.problem && <p className="notice" role="alert">{voice.problem}</p>}
         <form className="composer" onSubmit={submit}>
           <label className="sr" htmlFor="message">Message to Genie</label>
@@ -333,13 +323,13 @@ export function Chat({ cart, onCart, busy, setBusy, checkoutRef, activity, onAct
           )}
           <button className="primary" disabled={busy || !online || !draft.trim()}>Send</button>
         </form>
-        {atHome && wishes}
         <div className="auto">
           <button type="button" role="switch" aria-checked={auto} disabled={switching} onClick={flip}><i />Auto-order</button>
           <p>{auto ? `On. Genie places orders up to ${inr(HIGH_VALUE_THRESHOLD)} for you, and you can stop each one.` : 'Off. Genie asks before every order.'}</p>
         </div>
       </div>
-      {atHome && home}
+      {atHome && <p className="rather"><button className="link" onClick={onMenu}>Browse menu</button><button className="link" onClick={onCredits}>Photo and map credits</button></p>}
+      </div>
     </section>
   );
 }

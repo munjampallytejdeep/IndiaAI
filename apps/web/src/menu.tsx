@@ -3,7 +3,7 @@ import { CUISINES, totalOf, type Cart, type DishSummary, type MenuData, type Sea
 import { ApiError, api } from './api.ts';
 import { Counter, DishFacts, countOf, inr, plural, quantityOf, useCartEdit } from './cart.tsx';
 import { GeniePlace } from './genie.tsx';
-import type { MenuStart } from './home.tsx';
+import type { MenuStart } from './ask.tsx';
 import { Photo } from './photo.tsx';
 
 const failure = (e: unknown) => (e instanceof ApiError ? e.message : 'Could not load this. Try again.');
