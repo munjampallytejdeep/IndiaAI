@@ -1,13 +1,13 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode, type RefObject } from 'react';
 import { HIGH_VALUE_THRESHOLD } from '@twiggy/contracts';
 import type { Cart, ChatEvent, ChatRequest, DisplayedPreview, Order, OrderStatus } from '@twiggy/contracts';
 import { ApiError, api } from './api.ts';
 import { DishFacts, Items, OrderCard, inr } from './cart.tsx';
+import { GeniePlace, genie, useTip } from './genie.tsx';
 import { guidance, type Activity } from './guide.tsx';
 import { Photo } from './photo.tsx';
 import { allergenLabel } from './profile.tsx';
-import { TableScene } from './scene.tsx';
-import { canListen, type useVoice } from './voice.ts';
+import { canListen, canSpeak, type useVoice } from './voice.ts';
 
 interface TurnView { turn_id: string; text: string; events: ChatEvent[]; failed?: { message: string; request: ChatRequest } }
 const TOOL_LABEL: Record<string, string> = {
@@ -33,6 +33,20 @@ function outcome(events: ChatEvent[], auto: boolean): Activity {
 const CHIPS: Partial<Record<Activity['phase'], string[]>> = {
   tracking: ['Where is my order?'],
 };
+
+const ROOMY = window.matchMedia('(min-width: 1180px)');
+const onRoomy = (l: () => void) => { ROOMY.addEventListener('change', l); return () => ROOMY.removeEventListener('change', l); };
+
+/** Genie's own voice, off until the customer turns it on. */
+function Sound({ voice }: { voice: ReturnType<typeof useVoice> }) {
+  if (!canSpeak) return null;
+  return (
+    <button type="button" className="sound" aria-pressed={voice.aloud} aria-label="Genie's voice" onClick={voice.toggleAloud}>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500z" />{voice.aloud ? <path d="M15.500 9a4 4 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11" /> : <path d="m16 9.500 5 5m0-5-5 5" />}</svg>
+      {voice.aloud ? 'Voice on' : 'Voice off'}
+    </button>
+  );
+}
 
 function useNow(active: boolean) {
   const [now, setNow] = useState(() => Date.now());
@@ -169,9 +183,11 @@ export function Chat({ cart, onCart, busy, setBusy, checkoutRef, activity, onAct
     else end.current.scrollIntoView({ block: 'end' });
   }, [turns]);
 
+  const { tip, tap, clear } = useTip();
   const onStale = useCallback(() => onActivity({ phase: 'stale' }), [onActivity]);
   const run = async (request: ChatRequest, text: string) => {
     voice.hush();
+    clear();
     const patch = (change: (t: TurnView) => TurnView) => setTurns((all) => all.map((t) => (t.turn_id === request.turn_id ? change(t) : t)));
     started.current = true;
     setBusy(true);
@@ -191,7 +207,9 @@ export function Chat({ cart, onCart, busy, setBusy, checkoutRef, activity, onAct
         if (event.type === 'text' || event.type === 'error') setStatus(event.type === 'text' ? event.text : event.message);
       });
       onActivity(outcome(seen, auto));
-      if (voice.aloud) voice.speak(seen.flatMap((e) => (e.type === 'text' ? [e.text] : e.type === 'error' ? [e.message] : [])).join(' '));
+      const reply = seen.flatMap((e) => (e.type === 'text' ? [e.text] : e.type === 'error' ? [e.message] : [])).join(' ');
+      if (voice.aloud) voice.speak(reply);
+      else genie.say(reply.slice(0, 110));
     } catch (e) {
       const message = e instanceof ApiError ? e.message : 'Something went wrong.';
       patch((t) => ({ ...t, failed: { message, request } }));
@@ -221,14 +239,33 @@ export function Chat({ cart, onCart, busy, setBusy, checkoutRef, activity, onAct
   const retry = (t: TurnView) => void run(t.failed!.request, t.text);
 
   const atHome = turns.length === 0 && !order;
+  const roomy = useSyncExternalStore(onRoomy, () => ROOMY.matches);
+  const beside = !atHome && !order && roomy;
+  /** Away from the banner, Genie follows in the corner. */
+  const banner = useRef<HTMLDivElement>(null);
+  const [away, setAway] = useState(false);
+  useEffect(() => {
+    if (!atHome || !banner.current) return;
+    const o = new IntersectionObserver((e) => setAway(!e.at(-1)!.isIntersecting), { threshold: 0.15 });
+    o.observe(banner.current);
+    return () => { o.disconnect(); setAway(false); };
+  }, [atHome]);
   const greeting = <h2>What would you like to eat?</h2>;
   const wishes = <ul className="wishes">{CRAVINGS.map(([label, wish, dish]) => <li key={label}><button disabled={busy} onClick={() => say(wish)}><Photo name={dish} />{label}</button></li>)}</ul>;
   return (
-    <section className={`chat${atHome ? ' home' : ''}`} aria-label="Chat with Genie" inert={hidden}>
-      {atHome ? <><TableScene /><div className="hero">{greeting}</div></> : (
+    <section className={`chat${atHome ? ' home' : beside ? ' beside' : ''}`} aria-label="Chat with Genie" inert={hidden}>
+      {atHome ? (
+        <>
+          <GeniePlace shot="table" />
+          <div className="hero" ref={banner}>{greeting}</div>
+          <div className="host"><button type="button" className="tap" aria-label="Wave to Genie" onClick={tap} />{tip && <p className="bubble">{tip}</p>}<Sound voice={voice} /></div>
+          {away && <button type="button" className="corner" aria-label="Talk to Genie" onClick={() => { window.scrollTo({ top: 0 }); document.getElementById('message')?.focus(); }}><GeniePlace shot="bust" /></button>}
+        </>
+      ) : (
         <section className="guide" aria-label="Genie guide">
-          <img src="/icon.svg" alt="" width={34} height={34} />
-          <p>{voice.listening ? 'Listening. Check the text, then press Send.' : guidance(activity, cart, order)}</p>
+          <div className="host"><GeniePlace key={beside ? 'tall' : 'bust'} shot={beside ? 'tall' : 'bust'} /><button type="button" className="tap" aria-label="Wave to Genie" onClick={tap} /></div>
+          <p>{tip || (voice.listening ? 'Listening. Check the text, then press Send.' : guidance(activity, cart, order))}</p>
+          <Sound voice={voice} />
           <button type="button" className="link" disabled={busy} onClick={() => { voice.hush(); started.current = true; setTurns([]); setConversation(null); setPreview(null); onActivity({ phase: 'start' }); }}>New chat</button>
         </section>
       )}
@@ -282,7 +319,7 @@ export function Chat({ cart, onCart, busy, setBusy, checkoutRef, activity, onAct
         {voice.problem && <p className="notice" role="alert">{voice.problem}</p>}
         <form className="composer" onSubmit={submit}>
           <label className="sr" htmlFor="message">Message to Genie</label>
-          <input id="message" value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={1000} placeholder={voice.listening ? 'Listening…' : 'Spicy paneer under ₹300'} autoComplete="off" />
+          <input id="message" value={draft} onChange={(e) => setDraft(e.target.value)} onFocus={(e) => genie.look(e.target)} onBlur={() => genie.look(null)} maxLength={1000} placeholder={voice.listening ? 'Listening…' : 'Spicy paneer under ₹300'} autoComplete="off" />
           {canListen && (
             <button type="button" className="quiet mic" aria-pressed={voice.listening} disabled={busy} onClick={voice.toggleListening} title="Your browser's speech service turns your voice into text">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>

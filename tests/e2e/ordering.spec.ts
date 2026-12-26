@@ -230,7 +230,7 @@ test('the home page offers dishes that fit and credits every photo', async ({ pa
   await expect(page.locator('.menu .places .hint').first()).toContainText('Desserts');
   await page.getByRole('button', { name: 'Close' }).click();
   await page.getByRole('button', { name: 'Photo and map credits' }).click();
-  await expect(page.getByRole('dialog', { name: 'Photo and map credits' }).getByRole('listitem')).toHaveCount(49);
+  await expect(page.getByRole('dialog', { name: 'Photo and map credits' }).getByRole('listitem')).toHaveCount(50);
 });
 test('asks twice above 2,000', async ({ page }) => {
   await signup(page, { budget: '9000' });
@@ -308,6 +308,35 @@ test('speech fills the message box and never sends or approves', async ({ page }
   await expect(page.getByRole('region', { name: 'Order status' })).toHaveCount(0);
   await expect(chat(page)).toHaveCount(1);
   await expect(page.getByRole('button', { name: 'Confirm order' })).toBeVisible();
+});
+
+test('Genie is there at every step, answers a tap, and a tap never orders anything', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto('/');
+  await expect(page.locator('.auth-side .canvas.ready canvas')).toBeVisible({ timeout: 20_000 });
+  await signup(page);
+  await expect(page.locator('.chat.home .canvas.ready canvas')).toBeVisible();
+
+  // Scrolled away from the banner, Genie follows and leads back to the message box.
+  await page.getByRole('heading', { name: 'Open near you' }).scrollIntoViewIfNeeded();
+  await page.mouse.wheel(0, 900);
+  await expect(page.locator('.corner canvas')).toBeVisible();
+  await page.getByRole('button', { name: 'Talk to Genie' }).click();
+  await expect(page.getByLabel('Message to Genie')).toBeFocused();
+  await expect(page.locator('.corner')).toHaveCount(0);
+
+  await page.getByRole('complementary').getByRole('button', { name: 'Browse menu' }).click();
+  await expect(page.locator('dialog[open] .canvas.ready canvas')).toBeVisible();
+  await page.getByRole('button', { name: 'Close' }).click();
+
+  await say(page, 'mysore masala dosa');
+  await expect(page.getByRole('button', { name: 'Confirm order' })).toBeVisible();
+  const guide = page.getByRole('region', { name: 'Genie guide' });
+  await expect(guide.locator('.canvas.ready canvas')).toBeVisible();
+  await guide.getByRole('button', { name: 'Wave to Genie' }).click();
+  await expect(guide.getByText(/Tell me a taste/)).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Order status' })).toHaveCount(0);
+  await expect(page.locator('canvas')).toHaveCount(1);
 });
 
 test('stays usable when the browser cannot draw 3D', async ({ page }) => {

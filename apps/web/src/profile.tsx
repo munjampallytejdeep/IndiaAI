@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ALLERGENS, CITIES, DIETS, type City, type Diet, type Profile } from '@twiggy/contracts';
 import { ApiError, api, type Meta } from './api.ts';
-import { TableScene } from './scene.tsx';
+import { GeniePlace, genie } from './genie.tsx';
 
 export const DIET_LABEL: Record<Diet, string> = { veg: 'Vegetarian', jain: 'Jain', eggetarian: 'Eggetarian', nonveg: 'Non-vegetarian' };
 export const allergenLabel = (a: string) => (a === 'tree_nut' ? 'tree nuts' : a);
@@ -85,6 +85,8 @@ const STEPS = [
   ['What do you eat?', 'Every search and every order follows this.'],
   ['How should Genie order?', 'Choose how much you want to do yourself.'],
 ] as const;
+/** What Genie says beside each step. */
+const HOST_LINES = ['Good to meet you. What should I use to log you in?', 'Where should I bring your food?', 'What do you eat? I will follow it on every order.', 'Shall I order by myself, or ask you first?'];
 
 export function AuthPage({ meta, onReady }: { meta: Meta | null; onReady: (p: Profile) => void }) {
   const [mode, setMode] = useState<'login' | 'signup'>('login');
@@ -97,6 +99,15 @@ export function AuthPage({ meta, onReady }: { meta: Meta | null; onReady: (p: Pr
   useEffect(() => { if (step > 0) form.current?.querySelector<HTMLElement>('.step.now input')?.focus(); }, [step]);
 
   const signup = mode === 'signup';
+  const spoken = signup ? HOST_LINES[step]! : 'Namaste, I am Genie. Tell me what you feel like eating and I will order it.';
+  useEffect(() => { genie.say(spoken); if (step > 0) genie.move(step === 3 ? 'present' : 'nod'); }, [spoken, step]);
+  // Genie looks where the customer is typing, and shuts his eyes for a password.
+  const watch = (el: EventTarget & Element, on: boolean) => {
+    const secret = on && el instanceof HTMLInputElement && el.type === 'password';
+    genie.mood(secret ? 'shy' : 'warm');
+    genie.look(on && !secret ? el : null);
+  };
+  useEffect(() => () => { genie.mood('warm'); genie.look(null); }, []);
   const lastStep = !signup || step === STEPS.length - 1;
   const onSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -108,14 +119,14 @@ export function AuthPage({ meta, onReady }: { meta: Meta | null; onReady: (p: Pr
   return (
     <div className="auth">
       <div className="auth-side">
-        <TableScene />
+        <GeniePlace shot="table" />
         <p className="brand"><img src="/icon.svg" alt="" width={36} height={36} />Twiggy Genie</p>
-        <p className="pitch">Say what you feel like eating. Genie orders it.</p>
+        <p className="pitch" key={spoken}>{spoken}</p>
       </div>
       <main className="auth-form">
         <h1>{title}</h1>
         <p className="lead">{line}</p>
-        <form ref={form} className="stack" onSubmit={onSubmit} key={mode}>
+        <form ref={form} className="stack" onSubmit={onSubmit} key={mode} onFocus={(e) => watch(e.target, true)} onBlur={(e) => watch(e.target, false)}>
           <fieldset {...panel(0)}>
             <label>Email<input name="email" type="email" required autoComplete="email" /></label>
             <label>Password{signup && ' (10 characters or more)'}

@@ -1,11 +1,10 @@
 /**
- * A laid table built from photo-scanned kitchenware (Poly Haven, CC0) under a photographed room light.
+ * The table Genie stands behind, laid with photo-scanned kitchenware (Poly Haven, CC0).
  * Decoration only: nothing on it says anything about the customer's order.
  */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
-import { discard, group, mesh, random, steam } from './kit.ts';
+import { group, mesh, random, steam } from './kit.ts';
 
 const at = (file: string) => `/scene/${file}`;
 type Place = [model: string, x: number, z: number, scale: number, turn: number, lift?: number, tip?: number];
@@ -35,149 +34,44 @@ function serving(photo: THREE.Texture, radius: number, bumps: number, shine: num
   return m;
 }
 
-export interface Scene3D { dispose(): void }
-
-export function createTable(host: HTMLElement): Scene3D {
-  // Throws when WebGL is unavailable; the page then shows its photo instead.
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
-  renderer.shadowMap.enabled = true;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
-  host.appendChild(renderer.domElement);
-  const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#120c08');
-  scene.fog = new THREE.Fog('#120c08', 1.7, 2.9);
-  const camera = new THREE.PerspectiveCamera(30, 1, 0.05, 10);
-  const sun = new THREE.DirectionalLight('#ffe2bd', 3.4);
-  sun.position.set(-1.1, 1.5, 0.35);
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  Object.assign(sun.shadow.camera, { left: -1.1, right: 1.1, top: 1.1, bottom: -1.1, near: 0.2, far: 4 });
-  sun.shadow.bias = -0.0003;
-  sun.shadow.normalBias = 0.004;
-  sun.shadow.radius = 5;
-  sun.shadow.autoUpdate = false;
-  scene.add(sun);
-
-  const still = window.matchMedia('(prefers-reduced-motion: reduce)');
-  const wanted = new THREE.Vector2();
-  const lean = new THREE.Vector2();
+/** Resolves once every part is loaded, so a half-laid table is never shown. */
+export async function layTable() {
+  const pictures = new THREE.TextureLoader();
+  const picture = async (file: string, color = true, repeat: [number, number] = [1, 1]) => {
+    const t = await pictures.loadAsync(at(file));
+    if (color) t.colorSpace = THREE.SRGBColorSpace;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(...repeat);
+    t.anisotropy = 8;
+    return t;
+  };
+  const models = [...new Set(PLACES.map(([m]) => m))];
+  const loader = new GLTFLoader();
+  const grain: [number, number] = [1.6, 0.6];
+  const [diff, nor, rough, curry, biryani, ...parts] = await Promise.all([
+    picture('wood_diff.webp', true, grain), picture('wood_nor.webp', false, grain), picture('wood_rough.webp', false, grain), picture('curry.webp'), picture('biryani.webp'),
+    ...models.map((m) => loader.loadAsync(at(`${m}.gltf`))),
+  ]);
+  const board = mesh(new THREE.BoxGeometry(3.2, 0.05, 1.12), new THREE.MeshStandardMaterial({ map: diff, normalMap: nor, roughnessMap: rough, color: '#b89a80' }), 0, -0.025, 0.08);
   const vapour = steam(7, 0.34, 0.075, 0.2);
   vapour.root.position.set(0, 0.1, -0.02);
-  let ready = false;
-  let gone = false;
-  let seen = true;
-  let time = 0;
-  let last = 0;
-  let frame = 0;
-
-  const draw = () => {
-    if (!ready || !host.clientWidth || !host.clientHeight) return;
-    const wide = camera.aspect;
-    // A narrow or tall frame needs more distance to hold the pot and the pan.
-    const reach = wide > 1.6 ? 1.12 : wide > 1 ? 1.3 : 1.5;
-    const swing = still.matches ? 0 : Math.sin(time * 0.16) * 0.07;
-    const angle = 0.16 + swing + lean.x * 0.12;
-    const height = 0.86 - lean.y * 0.06;
-    camera.position.set(Math.sin(angle) * reach, height * reach, Math.cos(angle) * reach * 0.78);
-    camera.lookAt(0.04, 0.02, -0.02);
-    vapour.move(still.matches ? 1.4 : time);
-    renderer.render(scene, camera);
-  };
-  const fit = () => {
-    if (!host.clientWidth || !host.clientHeight) return;
-    renderer.setSize(host.clientWidth, host.clientHeight);
-    camera.aspect = host.clientWidth / host.clientHeight;
-    // In a wide banner the words stand on the left, so the food moves to the right.
-    if (camera.aspect > 1.6) camera.setViewOffset(host.clientWidth, host.clientHeight, host.clientWidth * -0.2, 0, host.clientWidth, host.clientHeight);
-    else camera.clearViewOffset();
-    camera.updateProjectionMatrix();
-    draw();
-  };
-  const loop = (now: number) => {
-    frame = requestAnimationFrame(loop);
-    // 30 frames a second is smooth for so slow a movement and spares the battery.
-    if (!ready || !seen || document.hidden || still.matches || now - last < 32) return;
-    const dt = Math.min(0.06, (now - last) / 1000);
-    last = now;
-    time += dt;
-    lean.lerp(wanted, 1 - Math.exp(-dt * 2));
-    draw();
-  };
-  const follow = (e: PointerEvent) => wanted.set((e.clientX / window.innerWidth) * 2 - 1, (e.clientY / window.innerHeight) * 2 - 1);
-  const size = new ResizeObserver(fit);
-  size.observe(host);
-  const watch = new IntersectionObserver(([e]) => { seen = e!.isIntersecting; });
-  watch.observe(host);
-  window.addEventListener('pointermove', follow, { passive: true });
-  frame = requestAnimationFrame(loop);
-
-  void (async () => {
-    const pictures = new THREE.TextureLoader();
-    const picture = async (file: string, color = true, repeat = 1) => {
-      const t = await pictures.loadAsync(at(file));
-      if (color) t.colorSpace = THREE.SRGBColorSpace;
-      t.wrapS = t.wrapT = THREE.RepeatWrapping;
-      t.repeat.setScalar(repeat);
-      t.anisotropy = 8;
-      return t;
-    };
-    const models = [...new Set(PLACES.map(([m]) => m))];
-    const loader = new GLTFLoader();
-    const [light, diff, nor, rough, curry, biryani, ...parts] = await Promise.all([
-      new HDRLoader().loadAsync(at('light.hdr')), picture('wood_diff.webp', true, 3), picture('wood_nor.webp', false, 3), picture('wood_rough.webp', false, 3), picture('curry.webp'), picture('biryani.webp'),
-      ...models.map((m) => loader.loadAsync(at(`${m}.gltf`))),
-    ]);
-    if (gone) return;
-    light.mapping = THREE.EquirectangularReflectionMapping;
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    scene.environment = pmrem.fromEquirectangular(light).texture;
-    scene.environmentIntensity = 0.75;
-    scene.environmentRotation.y = 1.2;
-    light.dispose();
-    pmrem.dispose();
-    const top = mesh(new THREE.PlaneGeometry(6, 6).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: diff, normalMap: nor, roughnessMap: rough, color: '#b89a80' }));
-    top.castShadow = false;
-    scene.add(top);
-    for (const [name, x, z, scale, turn, lift = 0, tip = 0] of PLACES) {
-      const copy = parts[models.indexOf(name)]!.scene.clone();
-      copy.traverse((o) => { if (o instanceof THREE.Mesh) { o.castShadow = true; o.receiveShadow = true; } });
-      copy.rotation.z = tip;
-      const box = new THREE.Box3().setFromObject(copy);
-      copy.position.y = -box.min.y;
-      const holder = group(copy);
-      holder.position.set(x, lift, z);
-      holder.rotation.y = turn;
-      holder.scale.setScalar(scale);
-      scene.add(holder);
-    }
-    const dal = serving(curry, 0.139, 0.005, 0.3, 'curry');
-    dal.position.set(0, 0.078, -0.02);
-    const rice = serving(biryani, 0.134, 0.022, 0, 'rice');
-    rice.position.set(0.33, 0.05, 0.17);
-    scene.add(dal, rice, vapour.root);
-    sun.shadow.needsUpdate = true;
-    fit();
-    await renderer.compileAsync(scene, camera).catch(() => {});
-    if (gone) return;
-    ready = true;
-    draw();
-    host.classList.add('ready');
-  })().catch(() => { /* The photo behind the canvas stays. */ });
-
-  return {
-    dispose() {
-      gone = true;
-      cancelAnimationFrame(frame);
-      size.disconnect();
-      watch.disconnect();
-      window.removeEventListener('pointermove', follow);
-      scene.environment?.dispose();
-      discard(scene);
-      renderer.dispose();
-      renderer.forceContextLoss();
-      renderer.domElement.remove();
-    },
-  };
+  const root = group(board, vapour.root);
+  for (const [name, x, z, scale, turn, lift = 0, tip = 0] of PLACES) {
+    const copy = parts[models.indexOf(name)]!.scene.clone();
+    copy.traverse((o) => { if (o instanceof THREE.Mesh) { o.castShadow = true; o.receiveShadow = true; } });
+    copy.rotation.z = tip;
+    const box = new THREE.Box3().setFromObject(copy);
+    copy.position.y = -box.min.y;
+    const holder = group(copy);
+    holder.position.set(x, lift, z);
+    holder.rotation.y = turn;
+    holder.scale.setScalar(scale);
+    root.add(holder);
+  }
+  const dal = serving(curry, 0.139, 0.005, 0.3, 'curry');
+  dal.position.set(0, 0.078, -0.02);
+  const rice = serving(biryani, 0.134, 0.022, 0, 'rice');
+  rice.position.set(0.33, 0.05, 0.17);
+  root.add(dal, rice);
+  return { root, move: vapour.move };
 }

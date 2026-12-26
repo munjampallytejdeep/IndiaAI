@@ -109,7 +109,7 @@ Local results, 26 December 2026, Windows 11, Node 26.10, PostgreSQL 18.4:
 | --- | --- |
 | Types and lint | Clean |
 | Unit and integration tests | 162 of 162 passed, on real PostgreSQL and HTTP |
-| Browser tests, including a server restart mid-order, a slow city list, Auto-order, a cart with several dishes, layout alignment, map tracking, voice input and no-3D fallback | 19 of 19 passed |
+| Browser tests, including a server restart mid-order, a slow city list, Auto-order, a cart with several dishes, layout alignment, map tracking, voice input, Genie on every page and no-3D fallback | 20 of 20 passed |
 | SDK client journey, `test:mcp` | 7 of 7 passed |
 | MCP Inspector 2.13.0 (CLI mode) | 8 tools, 8 input and 8 output schemas; D0010 `ALLERGEN_BLOCKED`, D0002 `DIET_BLOCKED`, D0001 ₹343 |
 | Gemini adapter | Request and response handling tested against a stubbed network only |
@@ -159,7 +159,8 @@ One long-running container serves the UI, API, MCP and the order simulator. It n
 - Allergen data is what the catalogue declares. It says nothing about cross-contact.
 - Allergens outside the seven catalogue values cannot be checked. Genie says so and asks how to continue.
 - The tracking map shows real streets, water and parks from OpenStreetMap, stored with the app, so no address is sent to a map service. The rider follows a route along real main roads, but the ride itself is simulated on the demo clock, one end of the route may be the nearest main road, and the buildings are illustrative. An address outside the mapped area gets a straight line. `GET /api/orders/:id/route` serves the trip to the order's owner only and is not an MCP tool.
-- Dish photos show the named dish, not a restaurant's own plate. They come from Wikimedia Commons under CC0, CC BY and CC BY-SA; the credits dialog at the foot of the home page names every author and licence. The 3D table uses CC0 scans from Poly Haven.
+- Dish photos show the named dish, not a restaurant's own plate. They come from Wikimedia Commons under CC0, CC BY and CC BY-SA; the credits dialog at the foot of the home page names every author and licence. The 3D table uses CC0 scans from Poly Haven. Genie's figure and movement come from Microsoft Rocketbox ([MIT licence](apps/web/public/genie/LICENSE.txt)); the clothes, turban and smoke were made for this site.
+- Genie ([genie.tsx](apps/web/src/genie.tsx), [three/genie.ts](apps/web/src/three/genie.ts)) only acts out what has already happened on the page. The figure cannot order, approve or report anything. Lip movement follows the browser's voice when "Voice on" is chosen, and an ordinary speaking pace when it is off.
 - 3D scenes ([three/](apps/web/src/three/)) are decoration or repeat what is written beside them. The page works the same without WebGL, and they stay still when the system asks for reduced motion.
 - Voice is optional and uses the browser's own speech features, so some browsers send microphone audio to their vendor. Speech only fills the message box; the customer still presses Send. It was tested with a stand-in recogniser, not a real microphone.
 - Usual-order suggestions and shared carts are not built. Common Hinglish phrases are covered by tests; wider coverage depends on the live model.

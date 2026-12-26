@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { CUISINES, type Cart, type MenuData, type SearchData } from '@twiggy/contracts';
 import { ApiError, api } from './api.ts';
 import { Counter, DishFacts, inr, useCartEdit } from './cart.tsx';
+import { GeniePlace } from './genie.tsx';
 import type { MenuStart } from './home.tsx';
 import { Photo } from './photo.tsx';
 
@@ -100,7 +101,7 @@ export function MenuBrowser({ start, auto, cart, onCart, onClose, onReview }: { 
   return (
     <>
       <header className="line">
-        <h2 id="menu-title">{place ? title || 'Menu' : 'Choose a restaurant'}</h2>
+        <div className="with-genie"><GeniePlace shot="bust" /><h2 id="menu-title">{place ? title || 'Menu' : 'Choose a restaurant'}</h2></div>
         <div className="row">
           {place && <button className="link" onClick={() => setPlace(null)}>All restaurants</button>}
           <button className="quiet" onClick={onClose}>Close</button>

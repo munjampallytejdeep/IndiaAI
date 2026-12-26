@@ -2,19 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import type { LiveMap, Trip, View } from './three/map.ts';
 import type { Meta } from './api.ts';
 
-/** The 3D table. A photo of the same kind of food stands in until it is ready, or when 3D is unavailable. */
-export function TableScene() {
-  const host = useRef<HTMLDivElement>(null);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    let live: { dispose(): void } | null = null;
-    let gone = false;
-    import('./three/table.ts').then(({ createTable }) => { if (!gone && host.current) live = createTable(host.current); }).catch(() => setFailed(true));
-    return () => { gone = true; live?.dispose(); };
-  }, []);
-  return <div className={`table${failed ? ' flat' : ''}`} aria-hidden="true"><div ref={host} className="canvas" /></div>;
-}
-
 function cityOf(trip: Trip, centres: Meta['city_centres']) {
   const gap = (c: { lat: number; lng: number }) => (c.lat - trip.from.lat) ** 2 + (c.lng - trip.from.lng) ** 2;
   return Object.entries(centres).reduce((a, b) => (gap(b[1]) < gap(a[1]) ? b : a))[0];

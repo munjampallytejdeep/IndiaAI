@@ -5,6 +5,7 @@ import { ApiError, api, type Meta } from './api.ts';
 import { CartPanel, inr } from './cart.tsx';
 import { Chat } from './chat.tsx';
 import { AuthPage, DIET_LABEL, ProfileEditor, allergenLabel } from './profile.tsx';
+import { genie } from './genie.tsx';
 import { Tracker, type Activity } from './guide.tsx';
 import { Home, type MenuStart } from './home.tsx';
 import { MenuBrowser } from './menu.tsx';
@@ -71,6 +72,23 @@ function Shop({ profile, setProfile, meta }: { profile: Profile; setProfile: (p:
   const onCart = useCallback((next: Cart) => setCart((old) => (old && old.version > next.version ? old : next)), []);
   const count = cart?.items.reduce((n, i) => n + i.quantity, 0) ?? 0;
   const reviewing = activity.phase === 'approve' || activity.phase === 'approve_again' || activity.phase === 'auto';
+  // Genie acts out what really happened: a result, a change in the cart, or news of the order.
+  const status = tracked?.status ?? null;
+  useEffect(() => {
+    const { phase } = activity;
+    genie.mood(phase === 'working' ? 'thinking' : phase === 'problem' || status === 'CANCELLED' ? 'sorry' : status ? 'glad' : 'warm');
+    if (phase === 'working') genie.move('think');
+    else if (phase === 'choose' || phase === 'approve' || phase === 'approve_again') genie.move('present');
+    else if (phase === 'auto') genie.move('nod');
+    else if (status === 'PLACED' || status === 'DELIVERED') genie.move('clap');
+    else if (status === 'OUT_FOR_DELIVERY') genie.move('wave');
+    else genie.move('idle');
+  }, [activity, status]);
+  const before = useRef<number | null>(null);
+  useEffect(() => {
+    if (cart && before.current !== null && count > before.current && !busy) genie.react('glad', 'nod');
+    if (cart) before.current = count;
+  }, [cart, count, busy]);
   const review = () => { cartDialog.current?.close(); menuDialog.current?.close(); checkout.current(); };
   const panel = <CartPanel cart={cart} busy={busy} reviewing={reviewing} auto={profile.auto_order} onChange={onCart} onCheckout={review} onMenu={browse} />;
 

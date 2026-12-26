@@ -3,6 +3,7 @@
  * the customer reads it and presses Send, so nothing heard can order or approve by itself.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { genie } from './genie.tsx';
 
 interface Recognition {
   lang: string; interimResults: boolean; continuous: boolean;
@@ -15,6 +16,13 @@ type Win = Window & { SpeechRecognition?: new () => Recognition; webkitSpeechRec
 const Recogniser = (window as Win).SpeechRecognition ?? (window as Win).webkitSpeechRecognition;
 export const canListen = Boolean(Recogniser);
 export const canSpeak = 'speechSynthesis' in window;
+
+/** An Indian voice if there is one, and a man's voice to match Genie where the browser names one. */
+function pickVoice() {
+  const all = speechSynthesis.getVoices();
+  const indian = all.filter((v) => /^en[-_]IN/i.test(v.lang));
+  return indian.find((v) => /prabhat|ravi|(^|[^e])male/i.test(v.name)) ?? indian[0] ?? null;
+}
 
 export function useVoice(onWords: (text: string) => void) {
   const [aloud, setAloud] = useState(false);
@@ -31,13 +39,18 @@ export function useVoice(onWords: (text: string) => void) {
     speechSynthesis.cancel();
     const line = new SpeechSynthesisUtterance(text.replace(/₹\s?([\d,]+)/g, '$1 rupees').replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, 'shown on screen'));
     line.lang = 'en-IN';
+    line.voice = pickVoice();
+    // The lips follow the real voice.
+    line.onstart = () => genie.say(line.text);
+    line.onboundary = (e) => genie.at(e.charIndex);
+    line.onend = () => genie.quiet();
     speechSynthesis.speak(line);
   }, []);
   /** A new message starts: drop late words from the microphone and stop talking. */
-  const hush = () => { const r = active.current; active.current = null; r?.abort(); setListening(false); if (canSpeak) speechSynthesis.cancel(); };
+  const hush = () => { const r = active.current; active.current = null; r?.abort(); setListening(false); if (canSpeak) speechSynthesis.cancel(); genie.quiet(); };
   const toggleAloud = () => {
-    if (aloud) speechSynthesis.cancel();
-    else speak('I will read my replies aloud.');
+    if (aloud) { speechSynthesis.cancel(); genie.quiet(); }
+    else speak('Now you can hear me.');
     setAloud(!aloud);
   };
   const toggleListening = () => {

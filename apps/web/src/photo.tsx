@@ -20,6 +20,7 @@ export function Credits() {
           <li key={key}><strong>{c.dish}</strong>: <a href={c.page} target="_blank" rel="noreferrer">{c.title}</a> by {c.author}, {c.license_url ? <a href={c.license_url} target="_blank" rel="noreferrer">{c.license}</a> : c.license}</li>
         ))}
         <li><strong>Streets, water and parks</strong>: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>, ODbL. Buildings on the map are illustrative.</li>
+        <li><strong>Genie</strong>: figure and movement from <a href="https://github.com/microsoft/Microsoft-Rocketbox" target="_blank" rel="noreferrer">Microsoft Rocketbox</a>, <a href="/genie/LICENSE.txt" target="_blank" rel="noreferrer">MIT</a>. Clothes, turban and smoke were made for this site.</li>
         <li><strong>3D table</strong>: scanned objects and light from <a href="https://polyhaven.com" target="_blank" rel="noreferrer">Poly Haven</a>, CC0</li>
       </ul>
     </>
