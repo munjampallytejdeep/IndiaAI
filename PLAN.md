@@ -11,9 +11,9 @@ Boxes are checked only where the acceptance test ran. Commands and outcomes are 
 1. GEMINI_API_KEY and GEMINI_MODEL are not set, so no live model has been run.
 2. Verify the public repository URL and creation date against the unlock time.
 3. No host has been chosen, so nothing is deployed or tested from a second network.
-4. No Docker or Node 22 on the build machine, so the image, Compose file and CI workflow are untested. PostgreSQL 18.4 ran through `npm run db:local` instead.
+4. The CI workflow has not run, because it needs the public repository. The image and Compose file were built and tested with Docker Desktop and Node 22 on Windows.
 
-Partly done items: the repository item waits for the public URL; the base item waits for a Compose and CI run; browser tests wait for a repeat with a real provider; the evaluation runner has completed all 40 cases with the scripted stand-in only.
+Partly done items: the repository item waits for the public URL; the base item waits for a CI run; browser tests wait for a repeat with a real provider; the evaluation runner has completed all 40 cases with the scripted stand-in only.
 ## 1. Establish a reproducible base
 
 - [ ] Verify the public GitHub repository was created after the brief unlocked. Record its URL. Keep secrets out of the first commit.

@@ -117,16 +117,18 @@ npm run eval -- --all   # needs a running app
 
 Browser tests use installed Edge on Windows. Elsewhere run `npx playwright install chromium` first.
 
-Review run on Linux with Node 24.24 and PostgreSQL 18.4. See REVIEW.md for test conditions and browser coverage.
+Local results, 26 December 2026, Windows 11, Docker Desktop 4.103 with PostgreSQL 18, Node 26.10 on the host and 22.24 in the container. [REVIEW.md](REVIEW.md) describes an earlier, separate run on Linux.
 
 | Check | Result |
 | --- | --- |
-| TypeScript, ESLint, server and web builds | Passed. Vite warns about a large shared 3D chunk |
-| Unit and integration | 201/201 passed against PostgreSQL |
-| Local MCP SDK | 7/7 passed, including 8 tool schemas, user isolation, replay and high-value checkout |
-| Production-only install | npm ci --omit=dev, migrations, seeding and compiled SDK smoke test passed outside Docker |
-| Browser checks | Tour, map, mobile cart and Lite checkout passed across runs. Two 3D guide timeouts remain on software WebGL. See REVIEW.md |
-| Docker Desktop, hosted endpoints, CI, live Gemini | Pending |
+| Types, lint, server and web builds | Passed. Vite warns about a large, lazily loaded 3D chunk |
+| Unit and integration tests | 201 of 201 passed, on real PostgreSQL and HTTP |
+| Browser tests, including a server restart mid-order, a bill left alone for 7 seconds, three orders from three restaurants, an address in the wrong city, map tracking, voice input, Lite mode and no-3D fallback | 24 of 24 passed in one run with `--workers=2`. With the default three workers beside Docker on an 8 GB laptop, 4 timed out; the same 4 passed when run again |
+| Docker Compose, following [DOCKER-WINDOWS.md](DOCKER-WINDOWS.md) | Built, migrated, seeded and healthy, also from a clean clone with an empty data folder |
+| SDK client journey inside the container | 7 of 7 passed |
+| MCP Inspector (CLI mode) against the container | 8 tools, 8 input and 8 output schemas |
+| Gemini adapter | Request and response handling tested against a stubbed network only |
+| Hosted endpoints, hosted CI, live Gemini | Pending |
 
 ### Evaluation
 
@@ -135,10 +137,10 @@ Review run on Linux with Node 24.24 and PostgreSQL 18.4. See REVIEW.md for test 
 | Tasks passed / attempted | Pending | 39 / 40 (97.5%) |
 | Violating tasks | Pending | 0 |
 | Mean MCP calls per task, including errors | Pending | 3.73 |
-| Mean and p95 latency per task | Pending | 255 ms and 440 ms, local, without model time |
+| Mean and p95 latency per task | Pending | 277 ms and 692 ms, local Docker, without model time |
 | Model cost | Pending | None, no model is called |
 
-The scripted column is **not an AI result**. It is a set of rules written with the 40 intents in view, so it shows that the pipeline, safety rules and grader work, not how well a language model understands people. [Summary](evals/reports/2026-12-26T15-00-08-584Z-scripted.summary.json) and [redacted cases](evals/reports/2026-12-26T15-00-08-584Z-scripted.jsonl), run from the review copy without Git metadata.
+The scripted column is **not an AI result**. It is a set of rules written with the 40 intents in view, so it shows that the pipeline, safety rules and grader work, not how well a language model understands people. [Summary](evals/reports/2026-12-26T15-30-21-062Z-scripted.summary.json) and [redacted cases](evals/reports/2026-12-26T15-30-21-062Z-scripted.jsonl), run against the Docker app on commit `6c2eecc`.
 
 - The grader reads the source files and does its own arithmetic. It shares no rule code with the app.
 - For 16 of the 40 intents no dish in the source data meets the literal request (for example, Delhi has no Chicken Biryani). Those pass only if Genie says so, keeps every constraint and offers help. Substitutes are never approved automatically.
