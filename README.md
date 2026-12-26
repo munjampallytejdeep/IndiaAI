@@ -18,7 +18,9 @@ Two cost ₹544. The cart stays at one and Genie explains the ₹300 limit. "Rai
 
 > Masala dosa and 2 idli.
 
-One message can name up to three dishes. They come from one restaurant, because one order covers one restaurant. **Browse menu** adds any number of dishes by hand, under the same rules. If a dish passes the budget, the app says so and offers to raise the limit for that meal. The tool calls behind each reply are hidden by default: open **Change** and tick *Show the steps Genie took*.
+One message can name up to three dishes. Genie prefers one restaurant that has them all. A dish that is only sold elsewhere becomes a **separate order** from that restaurant, up to five restaurants at a time. The bill lists each order with its own time and price, and one yes confirms them all. If they come to more than ₹2,000 together, Genie asks twice. The saved budget applies to each order; a limit stated in the chat covers all of them together. If one order cannot be placed, Genie says which one and keeps its dishes in the cart.
+
+**Browse menu** lists every restaurant in the city that has something for the saved diet and allergies, whatever the budget. Closed ones are marked. Searching for a dish there lists it at every restaurant, ready to add. If a dish passes the budget, the app says so and offers to raise the limit for that meal. The tool calls behind each reply are hidden by default: open **Change** and tick *Show the steps Genie took*.
 
 **Auto-order.** Each customer chooses how Genie orders. *Ask me first* waits for a yes, as above. *Order it for me* needs one sentence: Genie picks the dish, shows the bill for 6 seconds with a **Stop** button, places the order and follows it to delivery. The rules:
 
@@ -108,8 +110,8 @@ Local results, 26 December 2026, Windows 11, Node 26.10, PostgreSQL 18.4:
 | Check | Result |
 | --- | --- |
 | Types and lint | Clean |
-| Unit and integration tests | 162 of 162 passed, on real PostgreSQL and HTTP |
-| Browser tests, including a server restart mid-order, a slow city list, Auto-order, a cart with several dishes, layout alignment, map tracking, voice input, Genie on every page and no-3D fallback | 20 of 20 passed |
+| Unit and integration tests | 170 of 170 passed, on real PostgreSQL and HTTP |
+| Browser tests, including a server restart mid-order, a slow city list, Auto-order, a cart with several dishes, three orders from three restaurants, the full restaurant list, layout alignment, map tracking, voice input, Genie on every page and no-3D fallback | 21 of 21 passed |
 | SDK client journey, `test:mcp` | 7 of 7 passed |
 | MCP Inspector 2.13.0 (CLI mode) | 8 tools, 8 input and 8 output schemas; D0010 `ALLERGEN_BLOCKED`, D0002 `DIET_BLOCKED`, D0001 ₹343 |
 | Gemini adapter | Request and response handling tested against a stubbed network only |
@@ -123,10 +125,10 @@ Local results, 26 December 2026, Windows 11, Node 26.10, PostgreSQL 18.4:
 | Tasks passed / attempted | Pending | 39 / 40 (97.5%) |
 | Violating tasks | Pending | 0 |
 | Mean MCP calls per task, including errors | Pending | 3.73 |
-| Mean and p95 latency per task | Pending | 148 ms and 250 ms, local, without model time |
+| Mean and p95 latency per task | Pending | 155 ms and 279 ms, local, without model time |
 | Model cost | Pending | None, no model is called |
 
-The scripted column is **not an AI result**. It is a set of rules written with the 40 intents in view, so it shows that the pipeline, safety rules and grader work, not how well a language model understands people. [Summary](evals/reports/2026-12-26T06-55-58-754Z-scripted.summary.json) and [redacted cases](evals/reports/2026-12-26T06-55-58-754Z-scripted.jsonl), run on commit `597edfb`.
+The scripted column is **not an AI result**. It is a set of rules written with the 40 intents in view, so it shows that the pipeline, safety rules and grader work, not how well a language model understands people. [Summary](evals/reports/2026-12-26T08-02-14-752Z-scripted.summary.json) and [redacted cases](evals/reports/2026-12-26T08-02-14-752Z-scripted.jsonl), run on commit `4985163`.
 
 - The grader reads the source files and does its own arithmetic. It shares no rule code with the app.
 - For 16 of the 40 intents no dish in the source data meets the literal request (for example, Delhi has no Chicken Biryani). Those pass only if Genie says so, keeps every constraint and offers help. Substitutes are never approved automatically.

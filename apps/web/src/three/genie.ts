@@ -222,10 +222,34 @@ function smoke(count: number) {
   return { root, move };
 }
 
+/**
+ * Draws a few objects per frame before the scene is shown. Their textures and shaders reach the graphics chip in
+ * small steps, so a customer who is already typing never feels a pause.
+ */
+async function warm(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, part: THREE.Object3D) {
+  const things: THREE.Object3D[] = [];
+  part.traverse((o) => { if (o instanceof THREE.Mesh || o instanceof THREE.Sprite || o instanceof THREE.Points) things.push(o); });
+  // Layer 1 is one the camera does not see.
+  things.forEach((o) => o.layers.set(1));
+  try {
+    for (let i = 0; i < things.length; i += 3) {
+      const few = things.slice(i, i + 3);
+      few.forEach((o) => o.layers.set(0));
+      renderer.render(scene, camera);
+      few.forEach((o) => o.layers.set(1));
+      await new Promise((r) => setTimeout(r));
+    }
+  } finally {
+    things.forEach((o) => o.layers.set(0));
+  }
+}
+
 /** Throws when WebGL is unavailable; the page then shows a picture. */
 export async function createStage(): Promise<Stage> {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
+  // Reading these reports stops the page until each shader is ready.
+  renderer.debug.checkShaderErrors = import.meta.env.DEV;
   renderer.shadowMap.enabled = true;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
@@ -443,6 +467,7 @@ export async function createStage(): Promise<Stage> {
 
   frameUp();
   await renderer.compileAsync(scene, camera).catch(() => {});
+  await warm(renderer, scene, camera, scene);
   requestAnimationFrame(step);
   return {
     show(next, how) {
