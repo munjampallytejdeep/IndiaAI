@@ -1,6 +1,6 @@
 import { StrictMode, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { totalOf, type Cart, type Order, type Profile } from '@twiggy/contracts';
+import { addressProblem, totalOf, type Cart, type Order, type Profile } from '@twiggy/contracts';
 import { ApiError, api, type Meta } from './api.ts';
 import { CartPanel, countOf, inr, plural } from './cart.tsx';
 import { Chat } from './chat.tsx';
@@ -71,6 +71,8 @@ function Shop({ welcome, profile, setProfile, meta }: { /** Start with Genie sho
   const tracked = map === 'closed' ? null : map ? orders[map] ?? null : following;
   const tracking = useTracking(tracked, onOrder);
   const full = wide && tracked !== null;
+  // Accounts saved before addresses were checked can still hold one from another city.
+  const misplaced = addressProblem(profile.address, profile.city);
   const checkout = useRef(() => {});
   const cartDialog = useRef<HTMLDialogElement>(null);
   const profileDialog = useRef<HTMLDialogElement>(null);
@@ -120,7 +122,7 @@ function Shop({ welcome, profile, setProfile, meta }: { /** Start with Genie sho
   const panel = <CartPanel cart={cart} busy={busy} reviewing={reviewing} auto={profile.auto_order} onChange={onCart} onCheckout={review} onMenu={(place) => openMenu(place ?? null)} />;
 
   return (
-    <div className={`shop${full ? ' full' : ''}`}>
+    <div className={`shop${full ? ' full' : ''}${misplaced && !full ? ' misplaced' : ''}`}>
       <header inert={full}>
         <h1 className="brand"><img src="/icon.svg" alt="" width={32} height={32} />Twiggy Genie</h1>
         <div className="prefs" role="group" aria-label="Your preferences">
@@ -137,12 +139,13 @@ function Shop({ welcome, profile, setProfile, meta }: { /** Start with Genie sho
         </nav>
       </header>
       {!full && <Rail activity={activity} items={count} order={tracked?.status ?? null} auto={profile.auto_order} onAlerts={tracked && !isOver(tracked.status) && alerts === 'default' ? () => void Notification.requestPermission().then(setAlerts) : null} />}
+      {misplaced && !full && <p className="error misplaced-note" role="alert">{misplaced} Nothing can be ordered until this is fixed. <button className="link" onClick={() => profileDialog.current?.showModal()}>Fix address</button></p>}
       <main className={`columns${tracked ? ' tracking' : ''}`}>
         {tracked && <Tracker order={tracked} others={byAge.filter((o) => o === tracked || !isOver(o.status))} onPick={setMap} tracking={tracking} meta={meta} wide={full} onWide={setWide} onClose={() => { setWide(false); setMap('closed'); }} />}
         <Chat cart={cart} onCart={onCart} busy={busy} setBusy={setBusy} checkoutRef={checkout} activity={activity} onActivity={onActivity} onMenu={browse}
           onOrder={onOrder} onTrack={setMap} hidden={full} draft={draft} setDraft={setDraft} voice={voice} order={tracked?.status ?? null}
           auto={profile.auto_order} onAuto={async (on) => setProfile(await api.saveProfile({ auto_order: on }))}
-          city={profile.city} budget={profile.budget} onCredits={() => creditsDialog.current?.showModal()} />
+          city={profile.city} address={profile.address} budget={profile.budget} onCredits={() => creditsDialog.current?.showModal()} />
         {(!tracked || count > 0) && <aside aria-label="Cart" inert={full}><h2>Your cart</h2>{panel}</aside>}
       </main>
       <div className="bar" inert={full}>

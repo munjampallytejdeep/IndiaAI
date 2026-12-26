@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type RefObject } from 'react';
-import { HIGH_VALUE_THRESHOLD, totalOf } from '@twiggy/contracts';
-import type { Cart, ChatEvent, ChatRequest, DisplayedPreview, Order, OrderStatus } from '@twiggy/contracts';
+import { HIGH_VALUE_THRESHOLD, namesCity, totalOf } from '@twiggy/contracts';
+import type { Cart, City, ChatEvent, ChatRequest, DisplayedPreview, Order, OrderStatus } from '@twiggy/contracts';
 import { ApiError, api } from './api.ts';
 import { Ask } from './ask.tsx';
 import { DishFacts, Items, OrderCard, byName, inr, linesOf, stateOf } from './cart.tsx';
@@ -72,7 +72,8 @@ function Countdown({ seconds, hold, onDone }: { seconds: number; hold: boolean; 
   );
 }
 
-function PreviewCard({ preview, current, auto, hold, cart, busy, onAnswer, onRefresh, onStale, onMenu }: {
+function PreviewCard({ preview, current, place, auto, hold, cart, busy, onAnswer, onRefresh, onStale, onMenu }: {
+  /** Where the order will go. */ place: string;
   preview: DisplayedPreview; current: boolean; /** Auto-order is on and this bill arrived just now. */ auto: boolean; hold: boolean; cart: Cart | null; busy: boolean;
   onAnswer: (type: 'confirm' | 'decline' | 'auto') => void; onRefresh: () => void; onStale: () => void; onMenu: () => void;
 }) {
@@ -100,6 +101,7 @@ function PreviewCard({ preview, current, auto, hold, cart, busy, onAnswer, onRef
       )}
       <div className="decide">
         <div className="line grand"><strong>Total</strong><strong>{inr(total)}</strong></div>
+        {usable && <p className="to">Delivers to {place}</p>}
         {/* Beside the button, so a long bill cannot scroll it out of sight. */}
         <p className="hint" data-testid="declared">{declared.length ? `Declares ${declared.map(allergenLabel).join(', ')}.` : 'No declared allergens.'} Cross-contact is possible.</p>
         {counting && !busy && <Countdown seconds={preview.auto_seconds!} hold={hold} onDone={() => onAnswer('auto')} />}
@@ -145,10 +147,10 @@ function Steps({ events, latest }: { events: ChatEvent[]; latest: boolean }) {
   );
 }
 
-export function Chat({ cart, onCart, busy, setBusy, checkoutRef, activity, onActivity, onOrder, onTrack, hidden, draft, setDraft, voice, onMenu, auto, onAuto, order, city, budget, onCredits }: {
+export function Chat({ cart, onCart, busy, setBusy, checkoutRef, activity, onActivity, onOrder, onTrack, hidden, draft, setDraft, voice, onMenu, auto, onAuto, order, city, address, budget, onCredits }: {
   cart: Cart | null; onCart: (c: Cart) => void; busy: boolean; setBusy: (b: boolean) => void; checkoutRef: RefObject<() => void>;
   activity: Activity; onActivity: (a: Activity) => void; onOrder: (o: Order) => void; onTrack: (id: string) => void; hidden: boolean; draft: string; setDraft: (s: string) => void; voice: ReturnType<typeof useVoice>;
-  onMenu: () => void; city: string; budget: number; onCredits: () => void;
+  onMenu: () => void; city: City; address: string; budget: number; onCredits: () => void;
   auto: boolean; onAuto: (on: boolean) => Promise<void>; /** Status of the order on the map. */ order: OrderStatus | null;
 }) {
   const [turns, setTurns] = useState<TurnView[]>([]);
@@ -291,7 +293,7 @@ export function Chat({ cart, onCart, busy, setBusy, checkoutRef, activity, onAct
                 if (e.type === 'order') return <OrderCard key={i} initial={e.order} onStatus={onOrder} onTrack={onTrack} />;
                 if (e.type === 'preview') {
                   return (
-                    <PreviewCard key={i} preview={e.preview} current={e.preview.display_id === preview} auto={auto && e.preview.display_id === fresh} hold={!online || voice.listening || draft.trim() !== ''} cart={cart} busy={busy} onStale={onStale} onMenu={onMenu} onRefresh={() => say('checkout')}
+                    <PreviewCard key={i} place={namesCity(address, city) ? address : `${address}, ${city}`} preview={e.preview} current={e.preview.display_id === preview} auto={auto && e.preview.display_id === fresh} hold={!online || voice.listening || draft.trim() !== ''} cart={cart} busy={busy} onStale={onStale} onMenu={onMenu} onRefresh={() => say('checkout')}
                       onAnswer={(type) => void run({ ...base(), action: { type, display_id: e.preview.display_id } }, `[${type}]`)} />
                   );
                 }

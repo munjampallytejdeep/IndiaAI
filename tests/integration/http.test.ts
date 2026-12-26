@@ -224,6 +224,22 @@ describe('browser sessions', () => {
     expect((await send('/api/auth/login', { email, password: signup.password })).status).toBe(200);
     expect((await send('/api/auth/signup', { ...signup, email: `x${email}`, lat: 28.6, lng: 77.2 })).status).toBe(400);
   });
+  it('refuses an address in another city, at sign-up and when preferences change', async () => {
+    const error = async (res: Response) => ((await res.json()) as { error: { code: string; message: string; details?: { field?: string } } }).error;
+    const refused = await send('/api/auth/signup', { ...signup, email: `y${email}`, address: '12 Hill Road, Bandra, Mumbai' });
+    expect(refused.status).toBe(400);
+    expect(await error(refused)).toMatchObject({ code: 'INVALID_INPUT', message: expect.stringContaining('This address is in Mumbai, but your city is Pune') as string, details: { field: 'address' } });
+
+    const token = await app.token({ city: 'Hyderabad' });
+    const patch = (body: unknown) => app.rest(token, 'PATCH', '/api/profile', body);
+    expect((await patch({ address: '12 Hill Road, Mumbai 400050' })).status).toBe(400);
+    expect((await patch({ address: '5 Fort Road, Warangal, Telangana' })).status).toBe(400);
+    // The city alone, or the city with the old address, would deliver to the wrong place.
+    expect((await patch({ city: 'Mumbai', lat: 19.07, lng: 72.87 })).status).toBe(400);
+    expect((await patch({ city: 'Mumbai', address: 'Simulated test address, Hyderabad', lat: 19.07, lng: 72.87 })).status).toBe(400);
+    expect((await patch({ address: '9 Lake Road, Madhapur, Hyderabad' })).status).toBe(200);
+    expect((await patch({ city: 'Mumbai', address: '12 Hill Road, Mumbai 400050', lat: 19.07, lng: 72.87 })).status).toBe(200);
+  });
   it('reports health and readiness', async () => {
     expect((await fetch(`${app.url}/healthz`)).status).toBe(200);
     expect(await (await fetch(`${app.url}/readyz`)).json()).toMatchObject({ ok: true, seeded: true });

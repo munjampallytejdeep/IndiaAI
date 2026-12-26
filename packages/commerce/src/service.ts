@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { Prisma, type Db, type Tx } from '@twiggy/db';
 import {
-  HIGH_VALUE_THRESHOLD,
+  HIGH_VALUE_THRESHOLD, addressProblem,
   type Allergen, type Cart, type CartInput, type City, type Constraints, type Diet, type DishSummary, type Filters,
   type MenuData, type Order, type OrderRoute, type OrderStatus, type PlaceResult, type Preview, type SearchData, type VegType,
 } from '@twiggy/contracts';
@@ -109,6 +109,13 @@ export class Commerce {
       budget: { limit: toRupees(rules.budgetPaise), exclusive: rules.budgetExclusive, source: rules.budgetSource },
       constraints,
     };
+  }
+
+  /** Also stops accounts saved before addresses were checked. The address itself stays out of the message, which agents read. */
+  private assertDeliverable(profile: ProfileRow): void {
+    if (addressProblem(profile.address, profile.city as City)) {
+      throw new DomainError('CITY_MISMATCH', `Your saved delivery address is not in ${profile.city}, so nothing can be ordered. Correct the address or the city in your preferences.`, { field: 'address' });
+    }
   }
 
   /** Full check of a prospective cart. Used by every write, preview and placement. */
@@ -419,6 +426,7 @@ export class Commerce {
       const all = await this.carts(tx, userId);
       const carts = (includeSeparate ? all : all.slice(0, 1)).filter((c) => c.lines.length);
       if (!carts.length) throw new DomainError('EMPTY_CART', 'The cart is empty.');
+      this.assertDeliverable(profile);
       await tx.confirmation.updateMany({ where: { userId, consumedAt: null, revokedAt: null }, data: { revokedAt: this.clock.now() } });
       // An exclusion stated for one of these orders is checked on all of them.
       const limits = carts.map((c) => c.constraints as Constraints);
@@ -459,6 +467,7 @@ export class Commerce {
       await tx.$queryRaw`SELECT id FROM restaurants WHERE id = ${cart.restaurantId} FOR SHARE`;
       await tx.$queryRaw`SELECT id FROM dishes WHERE id IN (${Prisma.join(cart.lines.map((l) => l.dishId))}) ORDER BY id FOR SHARE`;
       const fresh = (await read())!;
+      this.assertDeliverable(profile);
       this.assertOrderable(fresh.lines, profile, fresh.constraints as Constraints);
       const view = this.toCart(fresh, fresh.lines, profile);
       const hash = this.snapshot(fresh, profile, view.eta_minutes!);

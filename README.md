@@ -112,8 +112,8 @@ Local results, 26 December 2026, Windows 11, Node 26.10, PostgreSQL 18.4:
 | Check | Result |
 | --- | --- |
 | Types and lint | Clean |
-| Unit and integration tests | 170 of 170 passed, on real PostgreSQL and HTTP |
-| Browser tests, including a server restart mid-order, a slow city list, Auto-order, a cart with several dishes, three orders from three restaurants, the full restaurant list, the tour, ordering by three taps, layout alignment, map tracking, voice input, Genie on every page and no-3D fallback | 23 of 23 passed |
+| Unit and integration tests | 206 of 206 passed, on real PostgreSQL and HTTP |
+| Browser tests, including a server restart mid-order, a slow city list, Auto-order, a cart with several dishes, three orders from three restaurants, the full restaurant list, the tour, ordering by three taps, layout alignment, map tracking, voice input, an address in the wrong city, Genie on every page and no-3D fallback | 25 of 25 passed |
 | SDK client journey, `test:mcp` | 7 of 7 passed |
 | MCP Inspector 2.13.0 (CLI mode) | 8 tools, 8 input and 8 output schemas; D0010 `ALLERGEN_BLOCKED`, D0002 `DIET_BLOCKED`, D0001 ₹343 |
 | Gemini adapter | Request and response handling tested against a stubbed network only |
@@ -159,6 +159,8 @@ One long-running container serves the UI, API, MCP and the order simulator. It n
 
 ## Known limits
 
+- The delivery address must be in the chosen city. Sign-up, preferences, preview and placement all refuse an address that names another city, state or outlying district (Warangal for Hyderabad, for example) or carries another city's PIN code. The check uses a built-in list, so no address leaves the app. An address that names no known place cannot be checked: it is accepted as being in the chosen city, and the bill shows the full address before anything is placed.
+- The map and the ETA use the city centre unless the customer presses "Use my location", because the app does not look up street addresses.
 - Orders, addresses and couriers are simulated. The status timeline runs in 135 seconds whatever the displayed ETA.
 - Allergen data is what the catalogue declares. It says nothing about cross-contact.
 - Allergens outside the seven catalogue values cannot be checked. Genie says so and asks how to continue.

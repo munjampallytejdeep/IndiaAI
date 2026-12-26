@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+export * from './address.ts';
+
 export const CITIES = ['Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Chennai', 'Pune'] as const;
 export const DIETS = ['veg', 'jain', 'eggetarian', 'nonveg'] as const;
 export const VEG_TYPES = ['veg', 'egg', 'nonveg'] as const;

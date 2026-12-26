@@ -16,6 +16,26 @@ const user = async (p: Parameters<TestApp['token']>[0] = {}) => {
 };
 const orderCount = async (token: string) => app.db.order.count({ where: { userId: (await app.identity.authenticate(token))!.userId } });
 
+describe('an account that already holds an address in another city', () => {
+  it('cannot preview or place an order until the address is corrected', async () => {
+    const u = await user();
+    const { userId } = (await app.identity.authenticate(u.token))!;
+    const save = (address: string) => app.db.profile.update({ where: { userId }, data: { address } });
+    await u.ok('add_to_cart', { dish_id: 'D0001' });
+    const { confirmation_id } = await u.ok('preview_order', {});
+    await save('12 Hill Road, Mumbai 400050');
+    expect(await u.code('place_order', { confirmation_id })).toBe('CITY_MISMATCH');
+    expect(await u.code('preview_order', {})).toBe('CITY_MISMATCH');
+    expect(await orderCount(u.token)).toBe(0);
+
+    expect((await app.rest(u.token, 'PATCH', '/api/profile', { address: '7 Lake Road, Koramangala, Bengaluru' })).status).toBe(200);
+    const next = await u.ok('preview_order', {});
+    await u.ok('place_order', { confirmation_id: next.confirmation_id });
+    const order = await app.db.order.findFirstOrThrow({ where: { userId } });
+    expect(order).toMatchObject({ deliveryCity: 'Bengaluru', deliveryAddress: '7 Lake Road, Koramangala, Bengaluru' });
+  });
+});
+
 describe('eligibility on real rows', () => {
   it('blocks D0010 for peanut and D0002 for diet, leaving the cart empty', async () => {
     const u = await user();

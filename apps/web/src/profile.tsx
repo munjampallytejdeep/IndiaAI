@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ALLERGENS, CITIES, DIETS, type City, type Diet, type Profile } from '@twiggy/contracts';
+import { ALLERGENS, CITIES, DIETS, MAX_KM_FROM_CENTRE, deliveryProblem, distanceKm, type City, type Diet, type Profile } from '@twiggy/contracts';
 import { ApiError, api, type Meta } from './api.ts';
 import { GeniePlace, genie } from './genie.tsx';
 
@@ -12,9 +12,24 @@ function PlaceFields({ initial, meta }: { initial?: Profile; meta: Meta | null }
   const [city, setCity] = useState<City>(initial?.city ?? 'Bengaluru');
   const [own, setOwn] = useState<{ lat: number; lng: number } | null>(initial ? { lat: initial.lat, lng: initial.lng } : null);
   const [note, setNote] = useState('');
+  const [address, setAddress] = useState(initial?.address ?? '');
+  const problem = deliveryProblem(address, city, initial);
+  // Wait until the customer leaves the box, so a half-typed address is not called wrong.
+  const [typing, setTyping] = useState(false);
+  const box = useRef<HTMLInputElement>(null);
+  // The browser then refuses to go to the next step or to save.
+  useEffect(() => box.current?.setCustomValidity(problem ?? ''), [problem]);
+  const shown = problem && !typing;
   const pin = own ?? meta?.city_centres[city];
   const locate = () => navigator.geolocation?.getCurrentPosition(
-    ({ coords }) => { setOwn({ lat: Number(coords.latitude.toFixed(5)), lng: Number(coords.longitude.toFixed(5)) }); setNote('Using your current location.'); },
+    ({ coords }) => {
+      const here = { lat: Number(coords.latitude.toFixed(5)), lng: Number(coords.longitude.toFixed(5)) };
+      const inReach = (c: City) => { const centre = meta?.city_centres[c]; return centre !== undefined && distanceKm(here, centre) <= MAX_KM_FROM_CENTRE; };
+      const near = CITIES.find(inReach);
+      if (meta && !inReach(city)) return setNote(`You are ${near ? `in ${near}` : 'far from every city we serve'}, not in ${city}. Your location was not used.`);
+      setOwn(here);
+      setNote('Using your current location.');
+    },
     () => setNote('Location is unavailable, so I will use the city centre.'),
   );
   return (
@@ -23,7 +38,11 @@ function PlaceFields({ initial, meta }: { initial?: Profile; meta: Meta | null }
         <legend>City</legend>
         {CITIES.map((c) => <label key={c}><input type="radio" name="city" value={c} checked={city === c} onChange={() => { setCity(c); setOwn(null); setNote(''); }} /><span>{c}</span></label>)}
       </fieldset>
-      <label>Delivery address<input name="address" required minLength={5} maxLength={300} autoComplete="street-address" defaultValue={initial?.address} /></label>
+      <label>Delivery address<input ref={box} name="address" required minLength={5} maxLength={300} autoComplete="street-address" placeholder={`Flat, street, area, ${city}`}
+        value={address} onChange={(e) => { setAddress(e.target.value); setTyping(true); }} onBlur={() => setTyping(false)}
+        onInvalid={(e) => { if (problem) { e.preventDefault(); setTyping(false); e.currentTarget.focus(); } }}
+        aria-invalid={shown ? true : undefined} aria-describedby={shown ? 'address-problem' : undefined} /></label>
+      {shown && <p className="error" role="alert" id="address-problem">{problem}</p>}
       <input type="hidden" name="lat" value={pin?.lat ?? ''} /><input type="hidden" name="lng" value={pin?.lng ?? ''} />
       <p className="hint" role="status">{note || (own ? 'Delivery times use your saved location.' : `Delivery times are measured from central ${city}.`)} <button type="button" className="link" onClick={locate}>Use my location</button></p>
     </>

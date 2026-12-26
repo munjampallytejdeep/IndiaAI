@@ -120,14 +120,7 @@ export const withinBudget = (paise: number, rules: Pick<Rules, 'budgetPaise' | '
 
 /* ---------- ETA ---------- */
 
-export interface Point { lat: number; lng: number }
-const rad = (deg: number) => (deg * Math.PI) / 180;
-
-export function distanceKm(a: Point, b: Point): number {
-  const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2
-    + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2;
-  return 2 * 6371 * Math.asin(Math.sqrt(Math.min(1, Math.max(0, h))));
-}
+export { distanceKm, type Point } from '@twiggy/contracts';
 /** 20 km/h. The epsilon stops float noise turning an exact 12 minutes into 13. */
 export const travelMinutes = (km: number) => Math.ceil((60 * km) / 20 - 1e-9);
 export const etaMinutes = (prep: readonly number[], km: number) => Math.max(...prep) + travelMinutes(km);

@@ -1,6 +1,6 @@
 import { hash, verify } from '@node-rs/argon2';
 import type { Db } from '@twiggy/db';
-import type { City, Diet, EvalProfile, Profile, ProfilePatch, Signup } from '@twiggy/contracts';
+import { MAX_KM_FROM_CENTRE, deliveryProblem, type City, type Diet, type EvalProfile, type Profile, type ProfilePatch, type Signup } from '@twiggy/contracts';
 import { DomainError, distanceKm, normaliseAllergens, toPaise, toRupees, type Point } from './rules.ts';
 import { randomToken, sha256, systemClock, type Clock } from './service.ts';
 
@@ -8,7 +8,11 @@ export type CredentialKind = 'session' | 'api' | 'genie';
 export interface Principal { userId: string; digest: string; kind: CredentialKind }
 
 const TTL_MS: Record<CredentialKind, number> = { session: 7 * 86_400_000, api: 86_400_000, genie: 3 * 60_000 };
-const MAX_KM_FROM_CENTRE = 60;
+/** The server decides this. The page runs the same check only to tell the customer sooner. */
+function assertAddressIn(city: City, address: string, saved?: { address: string; city: City }) {
+  const problem = deliveryProblem(address, city, saved);
+  if (problem) throw new DomainError('INVALID_INPUT', problem, { field: 'address' });
+}
 
 export class Identity {
   private readonly centres = new Map<string, Point>();
@@ -54,6 +58,7 @@ export class Identity {
 
   async signup(s: Signup): Promise<string> {
     const allergens = normaliseAllergens(s.allergens);
+    assertAddressIn(s.city, s.address);
     await this.assertNearCity(s, s.city);
     const passwordHash = await hash(s.password);
     try {
@@ -119,6 +124,7 @@ export class Identity {
       if (patch.city && patch.city !== p.city && (patch.lat === undefined || patch.lng === undefined || !patch.address)) {
         throw new DomainError('INVALID_INPUT', 'Changing city needs a new address and map pin.', { field: 'address' });
       }
+      if (patch.city || patch.address) assertAddressIn((patch.city ?? p.city) as City, patch.address ?? p.address, { address: p.address, city: p.city as City });
       if (moved) await this.assertNearCity({ lat: patch.lat ?? p.lat, lng: patch.lng ?? p.lng }, (patch.city ?? p.city) as City);
       const { budget, allergens, auto_order, ...rest } = patch;
       await tx.profile.update({

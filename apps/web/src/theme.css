@@ -40,7 +40,7 @@ fieldset { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; gap: 1
 .mark { display: inline-block; width: .85rem; height: .85rem; margin-right: .4rem; border: 1.5px solid; border-radius: 3px; color: #14702f; background: radial-gradient(circle, currentColor 32%, transparent 36%); vertical-align: -.09em; flex: none; } .mark.egg { color: #96610a; } .mark.nonveg { color: var(--bad); }
 
 /* ---------- scenes ---------- */
-.stage { position: absolute; inset: 0; overflow: hidden; background: #1c120c url('/genie/genie.webp') center 20% / cover; } .stage.table, .stage.welcome { background: #1c120c url('/genie/table.webp') center / cover; }
+.stage { position: absolute; inset: 0; overflow: hidden; background: #1c120c url('/genie/genie.webp') center 20% / cover; } .stage.table, .stage.welcome { background: #1c120c url('/genie/table.webp') center 8% / cover; }
 .canvas { position: absolute; inset: 0; opacity: 0; transition: opacity .6s; } .canvas.ready { opacity: 1; } .canvas canvas { display: block; }
 
 /* ---------- log in and sign up ---------- */
@@ -142,7 +142,8 @@ code { font-size: .88rem; overflow-wrap: anywhere; }
 .trip { padding: 1rem 1.2rem; display: grid; gap: .8rem; border-top: 1px solid var(--line); } .trip dl { display: flex; flex-wrap: wrap; align-items: end; gap: .3rem 2rem; } .trip dt { font-size: .88rem; color: var(--soft); } .trip dd { font-weight: 600; font-variant-numeric: tabular-nums; } .trip .big dd { font-size: 1.5rem; line-height: 1.15; }
 .stops { display: grid; grid-template-columns: repeat(5, 1fr); gap: .35rem; font-size: .88rem; color: var(--soft); } .stops li::before { content: ''; display: block; height: 5px; border-radius: 9px; background: var(--line); margin-bottom: .35rem; } .stops .past::before { background: var(--leaf); } .stops [aria-current] { color: var(--ink); font-weight: 650; }
 .trip-id { margin-left: auto; } .trip-id .link { min-height: 26px; font-size: .9rem; }
-.full .chat, .full aside, .full > header, .full > .bar { display: none !important; } .shop.full .columns { grid-template: minmax(0, 1fr) / minmax(0, 1fr) !important; max-width: none; padding: 0; } .shop.full { grid-template-rows: minmax(0, 1fr) !important; grid-template-columns: minmax(0, 1fr); } .full .tracker { grid-area: auto !important; border: 0; border-radius: 0; }
+.full .chat, .full aside, .full > header, .full > .bar { display: none !important; } .shop.misplaced { grid-template-rows: auto auto auto minmax(0, 1fr) auto; } .misplaced-note { margin: 0; border-radius: 0; padding: .6rem max(1.5rem, calc(50vw - 42rem)); } .misplaced-note .link { color: inherit; font-weight: 650; } .decide .to { overflow-wrap: anywhere; } input[aria-invalid] { border-color: var(--bad); }
+.shop.full .columns { grid-template: minmax(0, 1fr) / minmax(0, 1fr) !important; max-width: none; padding: 0; } .shop.full { grid-template-rows: minmax(0, 1fr) !important; grid-template-columns: minmax(0, 1fr); } .full .tracker { grid-area: auto !important; border: 0; border-radius: 0; }
 
 /* ---------- Genie shows the page ---------- */
 .tour[open] { position: fixed; inset: 0; display: block; width: 100vw; height: 100dvh; max-width: none; max-height: none; padding: 0; margin: 0; background: none; overflow: hidden; border-radius: 0; } .tour::backdrop { background: none; }

@@ -411,6 +411,54 @@ test('stays usable when the browser cannot draw 3D', async ({ page }) => {
   await expect(page.getByRole('region', { name: 'Live tracking' })).toBeVisible();
 });
 
+test('refuses an address outside the chosen city at sign-up and in preferences', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /Create an account/ }).click();
+  await page.getByLabel('Email').fill(`${randomUUID()}@example.com`);
+  await page.getByLabel(/^Password/).fill('a long test password');
+  await page.getByRole('button', { name: 'Next' }).click();
+  await page.getByRole('radio', { name: 'Hyderabad' }).check();
+  await page.getByLabel('Delivery address').fill('12 Hill Road, Bandra West, Mumbai 400050');
+  await page.getByRole('button', { name: 'Next' }).click();
+  await expect(page.getByRole('alert')).toContainText('This address is in Mumbai, but your city is Hyderabad.');
+  await expect(page.getByRole('heading', { name: 'Where should we deliver?' })).toBeVisible();
+
+  await signup(page);
+  await page.getByRole('button', { name: 'Change' }).click();
+  const form = page.getByRole('dialog', { name: 'Your preferences' });
+  await form.getByRole('radio', { name: 'Hyderabad' }).check();
+  await expect(form.getByRole('alert')).toContainText('This address is in Bengaluru, but your city is Hyderabad.');
+  await form.getByRole('button', { name: 'Save preferences' }).click();
+  await expect(form).toBeVisible();
+  await form.getByLabel('Delivery address').fill('9 Lake Road, Madhapur, Hyderabad');
+  await form.getByRole('button', { name: 'Save preferences' }).click();
+  await expect(form).toBeHidden();
+  await say(page, 'veg biryani');
+  await expect(page.getByRole('group', { name: 'Your preferences' })).toContainText('Hyderabad');
+});
+
+test('an account saved with an address in another city is told to fix it, and the bill shows where the order goes', async ({ page }) => {
+  await signup(page);
+  let old = true;
+  await page.route('**/api/profile', async (route) => {
+    if (route.request().method() !== 'GET' || !old) return route.continue();
+    const res = await route.fetch();
+    const body = (await res.json()) as { profile: object };
+    await route.fulfill({ response: res, json: { ...body, profile: { ...body.profile, address: '12 Hill Road, Mumbai' } } });
+  });
+  await page.reload();
+  const warning = page.getByRole('alert').filter({ hasText: 'Nothing can be ordered until this is fixed' });
+  await expect(warning).toContainText('This address is in Mumbai, but your city is Bengaluru.');
+  await warning.getByRole('button', { name: 'Fix address' }).click();
+  const form = page.getByRole('dialog', { name: 'Your preferences' });
+  await form.getByLabel('Delivery address').fill('7 Lake Road, Koramangala, Bengaluru');
+  await form.getByRole('button', { name: 'Save preferences' }).click();
+  await expect(warning).toBeHidden();
+  old = false;
+  await say(page, README_REQUEST);
+  await expect(page.getByRole('region', { name: 'Order preview' })).toContainText('Delivers to 7 Lake Road, Koramangala, Bengaluru');
+});
+
 test('tracks an order by its ID on the map', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await signup(page);
