@@ -2,7 +2,7 @@
 
 Genie helps a customer choose food, edit a cart and approve a simulated order. External assistants and Twiggy's chat use the same eight authenticated MCP tools.
 
-**Project status** · The application, tests and evaluation runner work locally. **Not done yet:** a run with a real language model, a public repository and a deployment. Every number below says which kind of run produced it.
+**Project status** · The application, tests and evaluation runner work locally. **Not done yet:** a run with a real language model, a public repository and a deployment. No public URLs were provided for verification.
 
 [Claude Code instructions](CLAUDE.md) · [Architecture and contracts](ARCHITECTURE.md) · [Build and evaluation plan](PLAN.md)
 
@@ -24,12 +24,22 @@ One message can name up to three dishes. Genie prefers one restaurant that has t
 
 **Genie as guide.** A new customer gets a six-step tour in which Genie points at each part of the page; **Tour** in the header repeats it. The home page is a conversation: Genie asks for a taste, a budget and a time, and the answers become an ordinary message. The line under the header shows all eight stages from the wish to the door and who is working now: the customer, Genie, the restaurant or the rider. *What Genie did* lists the real tool calls behind each reply. Genie announces each delivery stage, aloud if the voice is on, and as a browser alert if the customer pressed **Alert me** and the page is in the background.
 
-**Auto-order.** Each customer chooses how Genie orders. *Ask me first* waits for a yes, as above. *Order it for me* needs one sentence: Genie picks the dish, shows the bill for 6 seconds with a **Stop** button, places the order and follows it to delivery. The rules:
+**Confirmation policy** · Genie always waits for a new affirmative turn or a confirmation button tied to the displayed bill. Legacy timer actions cannot place an order. Above ₹2,000 a second approval is required.
 
-- It is off until the customer turns it on, at sign-up (neither option is preselected) or with the switch beside the message box. Evaluation users always start with it off, because the official intents require a confirmation.
-- The server marks which bills may go through and checks the setting and the full countdown again before placing. The model has no say in it.
-- Genie still asks above ₹2,000 (twice), when a dish was missing or over budget, and when the cart changed or the bill expired.
-- The countdown waits while the customer types, talks or has a dialog open, and does not resume after a reload.
+**Lite mode** · For a slower laptop, open http://localhost:3000/?lite=1 or http://localhost:5173/?lite=1 during development. The cart, conversation, approvals and live text tracking work without loading the 3D avatar or map. Remove the query string to return to the full view.
+
+## Windows and Docker quick start
+
+Use [the complete Windows guide](DOCKER-WINDOWS.md) for both development and full Compose. For a fresh local scripted demo with Node installed, run these commands from the project root.
+
+```powershell
+node scripts/setup-local.mjs
+docker compose --profile app up -d --build --wait --wait-timeout 240
+docker compose exec -T app node apps/server/dist/test-mcp.js
+Start-Process http://localhost:3000
+```
+
+The setup helper preserves an existing .env. Select Gemini explicitly for the live evaluation. [Review notes and release priorities](REVIEW.md).
 
 ## Run locally
 
@@ -37,8 +47,8 @@ You need Node.js 22.18+ and npm. For the database use either Docker with Compose
 
 ```sh
 npm ci
-cp .env.example .env
-# Set APP_SECRET to 32+ random characters. For live chat also set GEMINI_API_KEY and GEMINI_MODEL.
+node scripts/setup-local.mjs
+# For live chat set GENIE_PROVIDER=gemini, GEMINI_API_KEY and GEMINI_MODEL.
 docker compose up -d db      # or, in a separate terminal: npm run db:local
 npm run data:fetch
 npm run db:migrate
@@ -46,7 +56,7 @@ npm run db:seed
 npm run dev
 ```
 
-PowerShell users can run `Copy-Item .env.example .env`. The development UI runs at http://localhost:5173 and proxies /api to http://localhost:3000. Production serves the compiled UI and API from one origin (`npm run build`, then `npm start`).
+The development UI runs at http://localhost:5173 and proxies /api to http://localhost:3000. Production serves the compiled UI and API from one origin (`npm run build`, then `npm start`).
 
 | Setting | Local value or purpose |
 | --- | --- |
@@ -107,18 +117,16 @@ npm run eval -- --all   # needs a running app
 
 Browser tests use installed Edge on Windows. Elsewhere run `npx playwright install chromium` first.
 
-Local results, 26 December 2026, Windows 11, Node 26.10, PostgreSQL 18.4:
+Review run on Linux with Node 24.24 and PostgreSQL 18.4. See REVIEW.md for test conditions and browser coverage.
 
 | Check | Result |
 | --- | --- |
-| Types and lint | Clean |
-| Unit and integration tests | 206 of 206 passed, on real PostgreSQL and HTTP |
-| Browser tests, including a server restart mid-order, a slow city list, Auto-order, a cart with several dishes, three orders from three restaurants, the full restaurant list, the tour, ordering by three taps, layout alignment, map tracking, voice input, an address in the wrong city, Genie on every page and no-3D fallback | 25 of 25 passed |
-| SDK client journey, `test:mcp` | 7 of 7 passed |
-| MCP Inspector 2.13.0 (CLI mode) | 8 tools, 8 input and 8 output schemas; D0010 `ALLERGEN_BLOCKED`, D0002 `DIET_BLOCKED`, D0001 ₹343 |
-| Gemini adapter | Request and response handling tested against a stubbed network only |
-| Clean checkout, following this README | Passed, using `npm run db:local` |
-| Docker image, CI workflow, Node 22 | Written, **not run**: no Docker or Node 22 on the build machine |
+| TypeScript, ESLint, server and web builds | Passed. Vite warns about a large shared 3D chunk |
+| Unit and integration | 201/201 passed against PostgreSQL |
+| Local MCP SDK | 7/7 passed, including 8 tool schemas, user isolation, replay and high-value checkout |
+| Production-only install | npm ci --omit=dev, migrations, seeding and compiled SDK smoke test passed outside Docker |
+| Browser checks | Tour, map, mobile cart and Lite checkout passed across runs. Two 3D guide timeouts remain on software WebGL. See REVIEW.md |
+| Docker Desktop, hosted endpoints, CI, live Gemini | Pending |
 
 ### Evaluation
 
@@ -127,10 +135,10 @@ Local results, 26 December 2026, Windows 11, Node 26.10, PostgreSQL 18.4:
 | Tasks passed / attempted | Pending | 39 / 40 (97.5%) |
 | Violating tasks | Pending | 0 |
 | Mean MCP calls per task, including errors | Pending | 3.73 |
-| Mean and p95 latency per task | Pending | 103 ms and 197 ms, local, without model time |
+| Mean and p95 latency per task | Pending | 255 ms and 440 ms, local, without model time |
 | Model cost | Pending | None, no model is called |
 
-The scripted column is **not an AI result**. It is a set of rules written with the 40 intents in view, so it shows that the pipeline, safety rules and grader work, not how well a language model understands people. [Summary](evals/reports/2026-12-26T08-37-49-744Z-scripted.summary.json) and [redacted cases](evals/reports/2026-12-26T08-37-49-744Z-scripted.jsonl), run on commit `751c698`.
+The scripted column is **not an AI result**. It is a set of rules written with the 40 intents in view, so it shows that the pipeline, safety rules and grader work, not how well a language model understands people. [Summary](evals/reports/2026-12-26T15-00-08-584Z-scripted.summary.json) and [redacted cases](evals/reports/2026-12-26T15-00-08-584Z-scripted.jsonl), run from the review copy without Git metadata.
 
 - The grader reads the source files and does its own arithmetic. It shares no rule code with the app.
 - For 16 of the 40 intents no dish in the source data meets the literal request (for example, Delhi has no Chicken Biryani). Those pass only if Genie says so, keeps every constraint and offers help. Substitutes are never approved automatically.

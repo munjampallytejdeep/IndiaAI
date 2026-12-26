@@ -2,14 +2,14 @@
 
 Work top to bottom. Check a box only after its acceptance test passes. The first useful demo is a safe checkout through a real MCP client. The final demo adds natural language, adversarial checks and measured results.
 
-## Status, 25 December 2026
+## Status, 26 December 2026
 
 Boxes are checked only where the acceptance test ran. Commands and outcomes are in [README.md](README.md#verification).
 
 **Blockers, in order**
 
 1. GEMINI_API_KEY and GEMINI_MODEL are not set, so no live model has been run.
-2. No public repository exists yet. It must be created by the owner.
+2. Verify the public repository URL and creation date against the unlock time.
 3. No host has been chosen, so nothing is deployed or tested from a second network.
 4. No Docker or Node 22 on the build machine, so the image, Compose file and CI workflow are untested. PostgreSQL 18.4 ran through `npm run db:local` instead.
 

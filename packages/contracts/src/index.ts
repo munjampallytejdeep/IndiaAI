@@ -56,8 +56,8 @@ export const SignupSchema = EvalProfileSchema.extend({
   email: z.email().max(254).toLowerCase(),
   password: z.string().min(10).max(200),
   ...addressFields,
-  /** Standing permission to place ordinary orders without a confirmation. Off unless the customer turns it on. */
-  auto_order: z.boolean().default(false),
+  /** Kept for older clients. Every order needs a confirmation, so it can no longer be turned on. */
+  auto_order: z.literal(false).default(false),
 });
 export const LoginSchema = z.strictObject({
   email: z.email().max(254).toLowerCase(),
@@ -71,7 +71,7 @@ export const ProfilePatchSchema = z.strictObject({
   address: addressFields.address.optional(),
   lat: addressFields.lat.optional(),
   lng: addressFields.lng.optional(),
-  auto_order: z.boolean().optional(),
+  auto_order: z.literal(false).optional(),
 });
 export const ProfileSchema = z.strictObject({
   version,
@@ -355,7 +355,7 @@ export const ChatRequestSchema = z.strictObject({
   conversation_id: z.uuid().optional(),
   turn_id: z.uuid(),
   message: z.string().trim().min(1).max(1000).optional(),
-  /** Button presses, and 'auto' when an Auto-order countdown ends. display_id ties them to the preview on screen. */
+  /** Legacy 'auto' events are rejected by the controller. display_id ties them to the preview on screen. */
   action: z.strictObject({ type: z.enum(['confirm', 'decline', 'auto']), display_id: z.uuid() }).optional(),
 }).refine((v) => (v.message === undefined) !== (v.action === undefined), { message: 'Send either message or action' });
 export type ChatRequest = z.infer<typeof ChatRequestSchema>;
@@ -367,7 +367,7 @@ export interface DisplayedPreview {
   expires_at: string;
   stage: 1 | 2;
   requires_extra_confirmation: boolean;
-  /** Present only under Auto-order: the page may send the 'auto' action once this many seconds have passed. */
+  /** Legacy previews only. Never use a timer as consent. */
   auto_seconds?: number;
 }
 export interface Usage { provider: string; model: string; calls: number; input_tokens: number | null; output_tokens: number | null }

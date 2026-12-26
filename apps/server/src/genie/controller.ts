@@ -16,8 +16,6 @@ const MAX_CALLS = 8;
 /** One cart read, then a search and an add per dish, then the preview: exactly MAX_CALLS. */
 const MAX_WISHES = 3;
 const LEASE_MS = 90_000;
-/** How long an Auto-order bill stays on screen, with a Stop button, before it may be placed. */
-const AUTO_SECONDS = 6;
 
 interface Option { dish_id: string; name: string }
 type Offer =
@@ -36,7 +34,7 @@ interface State {
   lastOrderIds?: string[];
 }
 /** One sealed token per restaurant, in the order of cartsIn(preview.cart). */
-interface Pending { tokens: string[]; preview: DisplayedPreview; auto_from?: string }
+interface Pending { tokens: string[]; preview: DisplayedPreview }
 /** Conversations saved before separate orders existed may hold one approval token, one order, or an offer that is gone. */
 function readState(saved: unknown): State {
   const state = saved as State & { lastOrderId?: string };
@@ -118,7 +116,7 @@ export class Genie {
           await client.connect(transport);
           await new Turn(client, state, await identity.profile(begun.userId), interpreter, usage, emit, {
             seal: (t) => this.seal(t), open: (t) => this.open(t),
-          }, this.deps.clock).handle(input);
+          }).handle(input);
         } finally {
           await client.close();
         }
@@ -199,7 +197,6 @@ class Turn {
     private readonly usage: Usage,
     private readonly emit: Emit,
     private readonly vault: { seal(t: string): string; open(t: string): string },
-    private readonly clock: Clock,
   ) {}
 
   private say(text: string) { this.emit({ type: 'text', text }); }
@@ -257,9 +254,8 @@ class Turn {
         return this.say('That preview is out of date, so I did nothing. Say "checkout" for a new one.');
       }
       if (input.action.type === 'decline') return this.declined();
-      // The end of a countdown is not a yes. It counts only for a bill this server marked, after its
-      // full time on screen, and while the customer still has Auto-order on.
-      if (input.action.type === 'auto' && !(pending.auto_from && this.profile.auto_order && this.clock.now() >= new Date(pending.auto_from))) {
+      // Older clients can still send timer events. Only a fresh explicit confirmation may place.
+      if (input.action.type !== 'confirm') {
         const { auto_seconds: _auto, ...preview } = pending.preview;
         state.pending = { tokens: pending.tokens, preview };
         this.say('I did not place this by myself. Confirm the bill if you want it.');
@@ -555,7 +551,7 @@ class Turn {
     if (nowhere.length) trouble.push(`I found no ${list(nowhere)} that fits${req.restaurant_name && fixed ? ` at ${fixed.name}` : ''}.`);
     if (later.length) trouble.push(`I add up to ${MAX_WISHES} dishes at a time, so ask me again for ${list(later)}.`);
     if (!added.length) return this.say(trouble.join(' '));
-    return this.checkout([`Added ${added.join(', ')}.`, ...trouble].join(' '), !trouble.length);
+    return this.checkout([`Added ${added.join(', ')}.`, ...trouble].join(' '));
   }
 
   private async addAndPreview(dish: DishSummary | Option, quantity: number): Promise<void> {
@@ -749,24 +745,22 @@ class Turn {
 
   /* ---------- checkout ---------- */
 
-  private show(bills: Bill[], stage: 1 | 2, extra: boolean, auto = false): void {
+  private show(bills: Bill[], stage: 1 | 2, extra: boolean): void {
     const [first, ...others] = bills.map((b) => b.cart);
     const preview: DisplayedPreview = {
       display_id: randomUUID(), cart: { ...first!, separate: others }, stage, requires_extra_confirmation: extra,
-      expires_at: bills.map((b) => b.expires_at).sort()[0]!, ...(auto ? { auto_seconds: AUTO_SECONDS } : {}),
+      expires_at: bills.map((b) => b.expires_at).sort()[0]!,
     };
     this.state.pending = {
       tokens: bills.map((b) => this.vault.seal(b.confirmation_id)), preview,
-      ...(auto ? { auto_from: new Date(this.clock.now().getTime() + AUTO_SECONDS * 1000).toISOString() } : {}),
     };
     this.emit({ type: 'preview', preview });
   }
 
   /**
    * Short on purpose: the preview card shows every line, price and allergen.
-   * clean is false when something went wrong on the way here; the customer then always decides.
    */
-  private async checkout(lead = '', clean = true): Promise<void> {
+  private async checkout(lead = ''): Promise<void> {
     const r = await this.call('preview_order', { include_separate: true });
     if (!r.ok) return this.say(`${lead} ${r.error.message}`.trim());
     const { separate = [], ...first } = r.data;
@@ -774,15 +768,14 @@ class Turn {
     const total = bills.reduce((n, b) => n + b.cart.total, 0);
     // Commerce asks twice for one large order. Smaller ones that add up to as much get the same care here.
     const extra = total > HIGH_VALUE_THRESHOLD;
-    const auto = clean && this.profile.auto_order && !extra;
     const one = bills.length === 1;
     const where = one ? `from ${first.cart.restaurant_name}, about ${first.cart.eta_minutes} min`
       : `for ${bills.length} orders: ${and(bills.map((b) => `${b.cart.restaurant_name} (about ${b.cart.eta_minutes} min)`))}`;
     const twice = extra ? ` Because it is above ${inr(HIGH_VALUE_THRESHOLD)}, I will ask you to confirm twice.` : '';
-    const ask = auto ? `Placing ${one ? 'it' : 'them'} for you now. Press Stop to change anything.` : one ? 'Shall I place it?' : 'Shall I place them all?';
+    const ask = one ? 'Shall I place it?' : 'Shall I place them all?';
     this.say(`${lead} ${inr(total)} ${where}.${twice} ${ask}`.trim());
     // The explanation comes first, then the card to act on.
-    this.show(bills, 1, extra, auto);
+    this.show(bills, 1, extra);
   }
 
   /** place_order with one repeat after a lost answer. The ID is single-use, so asking again cannot place a second order. */
@@ -834,7 +827,7 @@ class Turn {
     }
     const { code, details, message } = failed[0]!.error;
     if (code === 'INVALID_CONFIRMATION' || code === 'STALE_CART' || code === 'ALREADY_USED') {
-      return this.checkout(details?.reason === 'expired' ? 'That preview expired, so nothing was ordered. Here is a fresh one.' : 'Your order changed since that preview, so nothing was ordered. Here is a fresh one.', false);
+      return this.checkout(details?.reason === 'expired' ? 'That preview expired, so nothing was ordered. Here is a fresh one.' : 'Your order changed since that preview, so nothing was ordered. Here is a fresh one.');
     }
     return this.say(`Nothing was ordered. ${message}`);
   }
@@ -849,7 +842,7 @@ class Turn {
       }
       // A single order above the threshold gets its second-stage ID from commerce.
       const r = await this.placeOne(sealed[i]!);
-      if (!r.ok || 'order_id' in r.data) return this.checkout('Your order changed since that preview, so nothing was ordered. Here is a fresh one.', false);
+      if (!r.ok || 'order_id' in r.data) return this.checkout('Your order changed since that preview, so nothing was ordered. Here is a fresh one.');
       bills.push(r.data as Challenge);
     }
     this.say(`Nothing is ordered yet. These orders come to ${inr(totalOf(preview.cart))} together, above ${inr(HIGH_VALUE_THRESHOLD)}. Please confirm once more to place them.`);

@@ -85,7 +85,7 @@ function Shop({ welcome, profile, setProfile, meta }: { /** Start with Genie sho
   useEffect(() => { api.cart().then(setCart).catch(() => {}); }, [profile.version]);
   // Late responses must not overwrite a newer cart.
   const onCart = useCallback((next: Cart) => setCart((old) => (old && old.version > next.version ? old : next)), []);
-  const reviewing = activity.phase === 'approve' || activity.phase === 'approve_again' || activity.phase === 'auto';
+  const reviewing = activity.phase === 'approve' || activity.phase === 'approve_again';
   // Genie acts out what really happened: a result, a change in the cart, or news of the order.
   const status = tracked?.status ?? null;
   useEffect(() => {
@@ -93,7 +93,6 @@ function Shop({ welcome, profile, setProfile, meta }: { /** Start with Genie sho
     genie.mood(phase === 'working' ? 'thinking' : phase === 'problem' || status === 'CANCELLED' ? 'sorry' : status ? 'glad' : 'warm');
     if (phase === 'working') genie.move('think');
     else if (phase === 'choose' || phase === 'approve' || phase === 'approve_again') genie.move('present');
-    else if (phase === 'auto') genie.move('nod');
     else if (status === 'PLACED' || status === 'DELIVERED') genie.move('clap');
     else if (status === 'OUT_FOR_DELIVERY') genie.move('wave');
     else genie.move('idle');
@@ -119,7 +118,7 @@ function Shop({ welcome, profile, setProfile, meta }: { /** Start with Genie sho
     if (cart) before.current = count;
   }, [cart, count, busy]);
   const review = () => { cartDialog.current?.close(); menuDialog.current?.close(); checkout.current(); };
-  const panel = <CartPanel cart={cart} busy={busy} reviewing={reviewing} auto={profile.auto_order} onChange={onCart} onCheckout={review} onMenu={(place) => openMenu(place ?? null)} />;
+  const panel = <CartPanel cart={cart} busy={busy} reviewing={reviewing} onChange={onCart} onCheckout={review} onMenu={(place) => openMenu(place ?? null)} />;
 
   return (
     <div className={`shop${full ? ' full' : ''}${misplaced && !full ? ' misplaced' : ''}`}>
@@ -138,13 +137,12 @@ function Shop({ welcome, profile, setProfile, meta }: { /** Start with Genie sho
           <button className="link" onClick={() => void api.logout().catch(() => {}).then(() => setProfile(null))}>Log out</button>
         </nav>
       </header>
-      {!full && <Rail activity={activity} items={count} order={tracked?.status ?? null} auto={profile.auto_order} onAlerts={tracked && !isOver(tracked.status) && alerts === 'default' ? () => void Notification.requestPermission().then(setAlerts) : null} />}
+      {!full && <Rail activity={activity} items={count} order={tracked?.status ?? null} onAlerts={tracked && !isOver(tracked.status) && alerts === 'default' ? () => void Notification.requestPermission().then(setAlerts) : null} />}
       {misplaced && !full && <p className="error misplaced-note" role="alert">{misplaced} Nothing can be ordered until this is fixed. <button className="link" onClick={() => profileDialog.current?.showModal()}>Fix address</button></p>}
       <main className={`columns${tracked ? ' tracking' : ''}`}>
         {tracked && <Tracker order={tracked} others={byAge.filter((o) => o === tracked || !isOver(o.status))} onPick={setMap} tracking={tracking} meta={meta} wide={full} onWide={setWide} onClose={() => { setWide(false); setMap('closed'); }} />}
         <Chat cart={cart} onCart={onCart} busy={busy} setBusy={setBusy} checkoutRef={checkout} activity={activity} onActivity={onActivity} onMenu={browse}
           onOrder={onOrder} onTrack={setMap} hidden={full} draft={draft} setDraft={setDraft} voice={voice} order={tracked?.status ?? null}
-          auto={profile.auto_order} onAuto={async (on) => setProfile(await api.saveProfile({ auto_order: on }))}
           city={profile.city} address={profile.address} budget={profile.budget} onCredits={() => creditsDialog.current?.showModal()} />
         {(!tracked || count > 0) && <aside aria-label="Cart" inert={full}><h2>Your cart</h2>{panel}</aside>}
       </main>
@@ -153,7 +151,7 @@ function Shop({ welcome, profile, setProfile, meta }: { /** Start with Genie sho
         <button className="primary" hidden={!count} onClick={() => cartDialog.current?.showModal()}>Cart, {plural(count, 'item')}, {inr(cart ? totalOf(cart) : 0)}</button>
       </div>
       <dialog ref={menuDialog} className="menu" aria-labelledby="menu-title">
-        {menu.n > 0 && <MenuBrowser key={menu.n} start={menu.start} auto={profile.auto_order} cart={cart} onCart={onCart} onClose={() => menuDialog.current?.close()} onReview={review} />}
+        {menu.n > 0 && <MenuBrowser key={menu.n} start={menu.start} cart={cart} onCart={onCart} onClose={() => menuDialog.current?.close()} onReview={review} />}
       </dialog>
       <dialog ref={cartDialog} className="drawer" aria-labelledby="drawer-title">
         <div className="line"><h2 id="drawer-title">Your cart</h2><button className="quiet" onClick={() => cartDialog.current?.close()}>Close</button></div>

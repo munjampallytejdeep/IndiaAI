@@ -9,7 +9,9 @@ interface Place { host: HTMLElement; shot: Shot; seen: boolean }
 const places: Place[] = [];
 let stage: Stage | null = null;
 let starting = false;
-let failed = false;
+// Optional lightweight demo on laptops without reliable GPU acceleration.
+export const liteMode = new URLSearchParams(window.location.search).get('lite') === '1';
+let failed = liteMode;
 let standing: HTMLElement | null = null;
 let after: ReturnType<typeof setTimeout> | undefined;
 let base: Mood = 'warm';
@@ -28,7 +30,7 @@ function stand() {
   stage.show(next.host, next.shot);
 }
 function start() {
-  if (starting) return;
+  if (starting || liteMode) return;
   starting = true;
   import('./three/genie.ts').then((m) => m.createStage()).then((s) => { stage = s; stand(); s.grade(step); s.move('wave'); })
     .catch(() => { failed = true; listeners.forEach((l) => l()); });

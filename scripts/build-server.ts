@@ -2,7 +2,7 @@ import { build } from 'esbuild';
 
 /** Bundles workspace TypeScript; npm packages stay external and come from node_modules. */
 await build({
-  entryPoints: ['apps/server/src/index.ts', 'scripts/seed.ts', 'scripts/fetch-data.ts'],
+  entryPoints: ['apps/server/src/index.ts', 'scripts/seed.ts', 'scripts/fetch-data.ts', 'scripts/test-mcp.ts'],
   outdir: 'apps/server/dist',
   entryNames: '[name]',
   bundle: true,

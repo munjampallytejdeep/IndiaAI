@@ -14,14 +14,14 @@ const TASTES: Choice[] = [
 const TIMES: Choice[] = [{ label: 'Within 30 minutes', words: 'that arrives in 30 minutes' }, { label: 'Within 45 minutes', words: 'that arrives in 45 minutes' }, { label: 'No hurry', words: '' }];
 
 /** Genie asks, the customer taps. The answers become an ordinary message, shown while it is being written. */
-export function Ask({ city, budget, auto, busy, aloud, speak, onSay }: { city: string; budget: number; auto: boolean; busy: boolean; aloud: boolean; speak: (text: string) => void; onSay: (text: string) => void }) {
+export function Ask({ city, budget, busy, aloud, speak, onSay }: { city: string; budget: number; busy: boolean; aloud: boolean; speak: (text: string) => void; onSay: (text: string) => void }) {
   const [said, setSaid] = useState<string[]>([]);
   const step = said.length;
   const money: Choice[] = [...[200, 300, 500].filter((n) => n < budget).map((n) => ({ label: `Under ${inr(n)}`, words: `under ₹${n}` })), { label: `My usual, up to ${inr(budget)}`, words: '' }];
   const questions = [
     { ask: 'What would you like to eat?', note: `Pick a taste. I will search every open restaurant in ${city} for you.`, choices: TASTES },
     { ask: 'How much would you like to spend?', note: 'I never go above this without asking you.', choices: money },
-    { ask: 'How soon do you want it?', note: auto ? 'Then I order it by myself and follow it to your door.' : 'Then I show you the bill. After your yes, the rest happens by itself.', choices: TIMES },
+    { ask: 'How soon do you want it?', note: 'Then I show you the bill. After your yes, the rest happens by itself.', choices: TIMES },
   ];
   const q = questions[Math.min(step, 2)]!;
   const line = `${q.ask} ${q.note}`;

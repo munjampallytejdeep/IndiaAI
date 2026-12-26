@@ -1,3 +1,4 @@
+import { liteMode } from './genie.tsx';
 import { useEffect, useRef, useState } from 'react';
 import type { LiveMap, Trip, View } from './three/map.ts';
 import type { Meta } from './api.ts';
@@ -11,12 +12,13 @@ function cityOf(trip: Trip, centres: Meta['city_centres']) {
 export function TripMap({ trip, centres, wide, onWide, onClose }: { trip: Trip; centres: Meta['city_centres']; wide: boolean; onWide: (w: boolean) => void; onClose: () => void }) {
   const host = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<LiveMap | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState(liteMode);
   const [view, setView] = useState<View>('route');
   const latest = useRef(trip);
   const city = cityOf(trip, centres);
   useEffect(() => { latest.current = trip; map?.update(trip); }, [map, trip]);
   useEffect(() => {
+    if (liteMode) return;
     let live: LiveMap | null = null;
     let gone = false;
     import('./three/map.ts').then(({ createMap }) => createMap(host.current!, city, latest.current, setView)).then((m) => {
@@ -30,7 +32,7 @@ export function TripMap({ trip, centres, wide, onWide, onClose }: { trip: Trip; 
   return (
     <div className={`map${failed ? ' flat' : ''}`}>
       <div ref={host} className="canvas" aria-hidden="true" />
-      {failed && <p className="hint">The map needs 3D graphics, which this browser has switched off. Live status is below.</p>}
+      {failed && <p className="hint">{liteMode ? 'Lite mode · Live status is below. Open the standard view for the 3D map.' : '3D graphics unavailable. Live status is below.'}</p>}
       <div className="map-tools" role="group" aria-label="Map controls">
         {!failed && (
           <>

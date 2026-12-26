@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
-import { cloth, copies, group, mat, mesh, paint, puff, random } from './kit.ts';
+import { softwareGraphics, cloth, copies, group, mat, mesh, paint, puff, random } from './kit.ts';
 import { layTable } from './table.ts';
 
 /** welcome: the whole login page, with dishes circling Genie. table: behind the laid table. tall: smoke and all. bust: head and shoulders. */
@@ -247,10 +247,11 @@ async function warm(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: T
 /** Throws when WebGL is unavailable; the page then shows a picture. */
 export async function createStage(): Promise<Stage> {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
+  const lowPower = softwareGraphics(renderer);
+  renderer.setPixelRatio(lowPower ? 0.55 : Math.min(window.devicePixelRatio, 1.75));
   // Reading these reports stops the page until each shader is ready.
   renderer.debug.checkShaderErrors = import.meta.env.DEV;
-  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.enabled = !lowPower;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
   const scene = new THREE.Scene();
@@ -270,12 +271,19 @@ export async function createStage(): Promise<Stage> {
   const pictures = new THREE.TextureLoader();
   const skin = async (file: string, color = false) => { const t = await pictures.loadAsync(`/genie/${file}.webp`); if (color) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
   const [light, table, model, face, faceN, dress, dressN, dressM] = await Promise.all([
-    new HDRLoader().loadAsync('/scene/light.hdr'), layTable(), new GLTFLoader().loadAsync('/genie/genie.gltf'),
+    lowPower ? null : new HDRLoader().loadAsync('/scene/light.hdr'),
+    lowPower ? { root: new THREE.Group(), move: () => {} } : layTable(), new GLTFLoader().loadAsync('/genie/genie.gltf'),
     skin('head', true), skin('head_n'), skin('body', true), skin('body_n'), skin('body_mr'),
   ]);
-  light.mapping = THREE.EquirectangularReflectionMapping;
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromEquirectangular(light).texture;
+  if (light) {
+    light.mapping = THREE.EquirectangularReflectionMapping;
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromEquirectangular(light).texture;
+    light.dispose();
+    pmrem.dispose();
+  } else {
+    scene.add(new THREE.HemisphereLight('#fff1dc', '#75563b', 1.3));
+  }
   scene.background = new THREE.Color('#0d0906');
   scene.environmentIntensity = 0.75;
   scene.environmentRotation.y = 1.2;
@@ -286,8 +294,6 @@ export async function createStage(): Promise<Stage> {
   scene.add(sparks.root);
   const tint = GRADES[0].map((c) => new THREE.Color(c));
   const goal = GRADES[0].map((c) => new THREE.Color(c));
-  light.dispose();
-  pmrem.dispose();
 
   // The table top is the floor of this scene; Genie floats behind it.
   const person = model.scene;
@@ -331,7 +337,7 @@ export async function createStage(): Promise<Stage> {
   };
   mixer.addEventListener('finished', (e) => { if (e.action === playing && playing !== clips.get('think')) play('idle', true); });
 
-  const still = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const still = lowPower ? { matches: true } : window.matchMedia('(prefers-reduced-motion: reduce)');
   const pointer = new THREE.Vector2(0.5, 0.5);
   let held: { x: number; y: number } | null = null;
   let mood: Mood = 'warm';
@@ -432,11 +438,16 @@ export async function createStage(): Promise<Stage> {
     frameUp();
     renderer.render(scene, camera);
   };
+  let lastFrame = "";
   const fit = () => {
     if (!host?.clientWidth || !host.clientHeight) return;
     const [w, h] = [host.clientWidth, host.clientHeight];
+    // A software renderer only needs one still per pose and size.
+    const frameKey = [shot, w, h].join(':');
+    if (lowPower && lastFrame === frameKey) return;
+    lastFrame = frameKey;
     // At most about two million pixels, so a very large screen stays smooth.
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75, Math.max(0.75, Math.sqrt(2.1e6 / (w * h)))));
+    renderer.setPixelRatio(lowPower ? 0.55 : Math.min(window.devicePixelRatio, 1.75, Math.max(0.75, Math.sqrt(2.1e6 / (w * h)))));
     renderer.setSize(w, h);
     camera.aspect = w / h;
     if (shot === 'table' && camera.aspect > 1.2) camera.setViewOffset(w, h, w * (camera.aspect > 1.6 ? -0.3 : -0.24), 0, w, h);
@@ -444,10 +455,10 @@ export async function createStage(): Promise<Stage> {
     else if (shot === 'welcome' && camera.aspect > 1.35) camera.setViewOffset(w, h, w * 0.17, 0, w, h);
     else camera.clearViewOffset();
     camera.updateProjectionMatrix();
-    draw(0);
+    draw(lowPower ? 3 : 0);
   };
   /** With reduced motion nothing moves by itself: each change is drawn once, already settled. */
-  const settle = () => { if (still.matches) { blink = Infinity; time += 0.01; draw(3); } };
+  const settle = () => { if (!lowPower && still.matches) { blink = Infinity; time += 0.01; draw(3); } };
   const step = (now: number) => {
     requestAnimationFrame(step);
     if (!host || !seen || document.hidden || still.matches) return;
@@ -467,8 +478,8 @@ export async function createStage(): Promise<Stage> {
 
   frameUp();
   await renderer.compileAsync(scene, camera).catch(() => {});
-  await warm(renderer, scene, camera, scene);
-  requestAnimationFrame(step);
+  if (!lowPower) await warm(renderer, scene, camera, scene);
+  if (!lowPower) requestAnimationFrame(step);
   return {
     show(next, how) {
       if (host) size.unobserve(host);
@@ -476,13 +487,13 @@ export async function createStage(): Promise<Stage> {
       host = next;
       shot = how;
       const welcome = how === 'welcome';
-      table.root.visible = how === 'table' || welcome;
+      table.root.visible = !lowPower && (how === 'table' || welcome);
       sparks.root.visible = welcome;
       rim.intensity = welcome ? 3.4 : 1.5;
       if (ring) ring.root.visible = welcome;
       if (welcome) arrived = 0;
       else { arrived = 1; GRADES[0].forEach((c, i) => goal[i]!.set(c)); }
-      if (welcome && !ringAsked) {
+      if (!lowPower && welcome && !ringAsked) {
         ringAsked = true;
         // Only the login page needs these pictures. It is complete without them if one fails.
         platter().then(async (p) => {

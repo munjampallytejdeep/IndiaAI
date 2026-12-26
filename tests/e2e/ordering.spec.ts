@@ -5,7 +5,7 @@ import { serverEnv } from '../../playwright.config.ts';
 
 const README_REQUEST = "Order something spicy under ₹300 that arrives in 30 minutes, no peanuts, I'm vegetarian.";
 
-async function signup(page: Page, options: { budget?: string; origin?: string; auto?: boolean; tour?: boolean } = {}) {
+async function signup(page: Page, options: { budget?: string; origin?: string; tour?: boolean } = {}) {
   await page.goto(options.origin ?? '/');
   await page.getByRole('button', { name: /Create an account/ }).click();
   await page.getByLabel('Email').fill(`${randomUUID()}@example.com`);
@@ -17,9 +17,7 @@ async function signup(page: Page, options: { budget?: string; origin?: string; a
   await page.getByLabel('peanut').check();
   if (options.budget) await page.getByLabel(/Usual budget/).fill(options.budget);
   await page.getByRole('button', { name: 'Next' }).click();
-  // Neither way of ordering is chosen for the customer.
-  for (const way of await page.getByRole('radio', { name: /Order it for me|Ask me first/ }).all()) await expect(way).not.toBeChecked();
-  await page.getByRole('radio', { name: options.auto ? /Order it for me/ : /Ask me first/ }).check();
+  await expect(page.getByText('You confirm every order', {exact:true})).toBeVisible();
   await page.getByRole('button', { name: 'Create account' }).click();
   await expect(page.getByText('What would you like to eat?')).toBeVisible();
   if (!options.tour) await page.getByRole('button', { name: 'Skip' }).click();
@@ -199,46 +197,15 @@ test('the page lines up in a conversation', async ({ page }) => {
   expect(cart.y + cart.height).toBeCloseTo(chat_.y + chat_.height, 0);
 });
 
-test('Auto-order takes one sentence to a placed order with nothing else to press', async ({ page }) => {
-  await signup(page, { auto: true });
-  await expect(page.getByRole('switch', { name: 'Auto-order' })).toBeChecked();
+test('an idle bill never orders without explicit confirmation', async ({ page }) => {
+  await signup(page);
   await say(page, 'mysore masala dosa');
-  const bill = page.getByRole('region', { name: 'Order preview' });
-  await expect(bill.getByText(/^Placing in \d sec$/)).toBeVisible();
-  await expect(bill.getByRole('button', { name: 'Stop' })).toBeVisible();
+  const confirm = page.getByRole('button', { name: 'Confirm order' });
+  await expect(confirm).toBeVisible();
+  await page.waitForTimeout(7000);
   await expect(page.getByRole('region', { name: 'Order status' })).toHaveCount(0);
-  await expect(page.getByRole('region', { name: 'Order status' })).toBeVisible({ timeout: 12_000 });
-  await expect(page.getByRole('region', { name: 'Live tracking' })).toBeVisible();
-});
-
-test('Auto-order stops on Stop, waits while the customer types and never resumes after a reload', async ({ page }) => {
-  await signup(page, { auto: true });
-  const orders = page.getByRole('region', { name: 'Order status' });
-  await say(page, 'mysore masala dosa');
-  await page.getByRole('button', { name: 'Stop' }).click();
-  await expect(chat(page).getByText(/nothing was ordered/)).toBeVisible();
-
-  await say(page, 'checkout');
-  await page.getByLabel('Message to Genie').fill('wait, I want');
-  await expect(page.getByText('Waiting for you', { exact: true })).toBeVisible();
-  await page.waitForTimeout(7500);
-  await expect(orders).toHaveCount(0);
-
-  await page.reload();
-  await expect(page.getByRole('button', { name: 'Confirm order' })).toBeVisible();
-  await page.waitForTimeout(7500);
-  await expect(orders).toHaveCount(0);
-});
-
-test('switching Auto-order off during the countdown leaves the decision to the customer', async ({ page }) => {
-  await signup(page, { auto: true });
-  await say(page, 'mysore masala dosa');
-  await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
-  await page.getByRole('switch', { name: 'Auto-order' }).click();
-  await expect(page.getByRole('button', { name: 'Confirm order' })).toBeVisible();
-  await page.waitForTimeout(7500);
-  await expect(page.getByRole('region', { name: 'Order status' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Confirm order' }).click();
+  await expect(confirm).toBeEnabled();
+  await confirm.click();
   await expect(page.getByRole('region', { name: 'Order status' })).toBeVisible();
 });
 
@@ -247,7 +214,7 @@ test('Genie shows a new customer around, and again when asked', async ({ page })
   const tour = page.locator('dialog.tour');
   await expect(tour.getByRole('heading')).toHaveText('Namaste, I am Genie');
   await tour.getByRole('button', { name: 'Show me' }).click();
-  for (const title of ['Talk to me here', 'See what is happening', 'Let me order by myself', 'Your rules']) {
+  for (const title of ['Talk to me here', 'See what is happening', 'Review before ordering', 'Your rules']) {
     await expect(tour.getByRole('heading')).toHaveText(title);
     // The card never covers the part it explains.
     await page.waitForTimeout(300);
@@ -482,4 +449,16 @@ test('tracks an order by its ID on the map', async ({ page }) => {
   await expect(trip.getByText(id)).toBeVisible();
   await page.getByRole('button', { name: 'Cancel order' }).click();
   await expect(trip.getByText('Cancelled')).toBeVisible();
+});
+
+
+test('lite mode keeps checkout and tracking without 3D downloads', async ({ page }) => {
+  const heavy: string[] = [];
+  page.on('request', (r) => { if (/\.(gltf|bin|hdr)$/.test(r.url())) heavy.push(r.url()); });
+  await signup(page, { origin: '/?lite=1' });
+  await say(page, 'mysore masala dosa');
+  await page.getByRole('button', { name: 'Confirm order' }).click();
+  await expect(page.getByText(/Lite mode · Live status/)).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Live tracking' })).toBeVisible();
+  expect(heavy).toEqual([]);
 });

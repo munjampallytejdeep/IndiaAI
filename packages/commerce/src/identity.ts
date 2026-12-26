@@ -112,7 +112,7 @@ export class Identity {
     if (!p) throw new DomainError('NOT_FOUND', 'Profile not found.');
     return {
       version: p.version, diet: p.diet as Diet, allergens: p.allergens as Profile['allergens'], city: p.city as City,
-      budget: toRupees(p.budgetPaise), address: p.address, lat: p.lat, lng: p.lng, auto_order: p.autoOrder,
+      budget: toRupees(p.budgetPaise), address: p.address, lat: p.lat, lng: p.lng, auto_order: false,
     };
   }
 
@@ -134,7 +134,7 @@ export class Identity {
           ...(budget === undefined ? {} : { budgetPaise: toPaise(budget) }),
           ...(allergens === undefined ? {} : { allergens: normaliseAllergens(allergens) }),
           ...(auto_order === undefined ? {} : { autoOrder: auto_order }),
-          // The version guards the food rules and the address of a bill. Auto-order is read afresh on every turn instead.
+          // The version guards the food rules and the address of a bill. The retired auto_order field touches neither.
           ...(Object.keys(patch).every((k) => k === 'auto_order') ? {} : { version: { increment: 1 } }),
         },
       });

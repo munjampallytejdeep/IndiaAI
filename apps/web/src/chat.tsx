@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type RefObject } from 'react';
-import { HIGH_VALUE_THRESHOLD, namesCity, totalOf } from '@twiggy/contracts';
+import { namesCity, totalOf } from '@twiggy/contracts';
 import type { Cart, City, ChatEvent, ChatRequest, DisplayedPreview, Order, OrderStatus } from '@twiggy/contracts';
 import { ApiError, api } from './api.ts';
 import { Ask } from './ask.tsx';
@@ -16,11 +16,11 @@ const TOOL_LABEL: Record<string, string> = {
   preview_order: 'Preparing a preview', place_order: 'Placing the order', track_order: 'Checking the order', cancel_order: 'Cancelling the order',
 };
 /** What just happened, for the guide. Based on the events themselves. */
-function outcome(events: ChatEvent[], auto: boolean): Activity {
+function outcome(events: ChatEvent[]): Activity {
   const has = (type: ChatEvent['type']) => events.some((e) => e.type === type);
   const preview = events.findLast((e) => e.type === 'preview');
   if (has('error')) return { phase: 'problem' };
-  if (preview) return { phase: preview.preview.stage === 2 ? 'approve_again' : auto && preview.preview.auto_seconds ? 'auto' : 'approve' };
+  if (preview) return { phase: preview.preview.stage === 2 ? 'approve_again' : 'approve' };
   if (has('order')) return { phase: 'tracking' };
   return { phase: has('options') ? 'choose' : 'answer' };
 }
@@ -52,30 +52,10 @@ function useNow(active: boolean) {
   return now;
 }
 
-/** The Auto-order countdown. It waits while the customer is typing, talking or looking at something else. */
-function Countdown({ seconds, hold, onDone }: { seconds: number; hold: boolean; onDone: () => void }) {
-  const [left, setLeft] = useState(seconds);
-  const done = useRef(onDone);
-  useEffect(() => { done.current = onDone; });
-  useEffect(() => {
-    if (hold) return;
-    if (left <= 0) { done.current(); return; }
-    // A dialog on top hides the Stop button, so time stands still under it.
-    const t = setTimeout(() => setLeft((n) => (document.querySelector('dialog[open]') ? n : n - 0.25)), 250);
-    return () => clearTimeout(t);
-  }, [left, hold]);
-  return (
-    <div className="countdown">
-      <strong>{hold ? 'Waiting for you' : `Placing in ${Math.max(1, Math.ceil(left))} sec`}</strong>
-      <span className="meter"><i style={{ transform: `scaleX(${Math.max(0, left / seconds)})` }} /></span>
-    </div>
-  );
-}
-
-function PreviewCard({ preview, current, place, auto, hold, cart, busy, onAnswer, onRefresh, onStale, onMenu }: {
+function PreviewCard({ budget, preview, current, place, cart, busy, onAnswer, onRefresh, onStale, onMenu }: {
   /** Where the order will go. */ place: string;
-  preview: DisplayedPreview; current: boolean; /** Auto-order is on and this bill arrived just now. */ auto: boolean; hold: boolean; cart: Cart | null; busy: boolean;
-  onAnswer: (type: 'confirm' | 'decline' | 'auto') => void; onRefresh: () => void; onStale: () => void; onMenu: () => void;
+  budget: number; preview: DisplayedPreview; current: boolean; cart: Cart | null; busy: boolean;
+  onAnswer: (type: 'confirm' | 'decline') => void; onRefresh: () => void; onStale: () => void; onMenu: () => void;
 }) {
   const now = useNow(current);
   const left = Math.max(0, Math.ceil((Date.parse(preview.expires_at) - now) / 1000));
@@ -83,7 +63,6 @@ function PreviewCard({ preview, current, place, auto, hold, cart, busy, onAnswer
   const usable = current && left > 0 && !changed;
   const carts = byName(preview.cart);
   const total = totalOf(preview.cart);
-  const counting = usable && auto && preview.auto_seconds !== undefined;
   const declared = [...new Set(linesOf(preview.cart).flatMap((i) => i.allergens))];
   const stale = current && !usable;
   useEffect(() => { if (stale) onStale(); }, [stale, onStale]);
@@ -99,20 +78,15 @@ function PreviewCard({ preview, current, place, auto, hold, cart, busy, onAnswer
       {usable && preview.requires_extra_confirmation && (
         <p className="notice">{preview.stage === 2 ? `Nothing is ordered yet. ${inr(total)} is above ₹2,000, so please confirm once more.` : 'Orders above ₹2,000 need two confirmations.'}</p>
       )}
+      {usable && carts.length > 1 && total > budget && (
+        <p className="notice" role="status">These {carts.length} deliveries together cost {inr(total - budget)} more than your usual {inr(budget)} budget. Check the combined total before confirming.</p>
+      )}
       <div className="decide">
         <div className="line grand"><strong>Total</strong><strong>{inr(total)}</strong></div>
         {usable && <p className="to">Delivers to {place}</p>}
         {/* Beside the button, so a long bill cannot scroll it out of sight. */}
         <p className="hint" data-testid="declared">{declared.length ? `Declares ${declared.map(allergenLabel).join(', ')}.` : 'No declared allergens.'} Cross-contact is possible.</p>
-        {counting && !busy && <Countdown seconds={preview.auto_seconds!} hold={hold} onDone={() => onAnswer('auto')} />}
-        {counting && (
-          <div className="row">
-            <button className="primary" disabled={busy} onClick={() => onAnswer('decline')}>Stop</button>
-            <button className="quiet" disabled={busy} onClick={() => onAnswer('confirm')}>Order now</button>
-            <button className="link" disabled={busy} onClick={onMenu}>Add more dishes</button>
-          </div>
-        )}
-        {usable && !counting && (
+        {usable && (
           <div className="row">
             <button className="primary" disabled={busy} onClick={() => onAnswer('confirm')}>{preview.stage === 2 ? `Yes, place order for ${inr(total)}` : carts.length > 1 ? `Confirm ${carts.length} orders` : 'Confirm order'}</button>
             <button className="quiet" disabled={busy} onClick={() => onAnswer('decline')}>Not now</button>
@@ -147,18 +121,15 @@ function Steps({ events, latest }: { events: ChatEvent[]; latest: boolean }) {
   );
 }
 
-export function Chat({ cart, onCart, busy, setBusy, checkoutRef, activity, onActivity, onOrder, onTrack, hidden, draft, setDraft, voice, onMenu, auto, onAuto, order, city, address, budget, onCredits }: {
+export function Chat({ cart, onCart, busy, setBusy, checkoutRef, activity, onActivity, onOrder, onTrack, hidden, draft, setDraft, voice, onMenu, order, city, address, budget, onCredits }: {
   cart: Cart | null; onCart: (c: Cart) => void; busy: boolean; setBusy: (b: boolean) => void; checkoutRef: RefObject<() => void>;
   activity: Activity; onActivity: (a: Activity) => void; onOrder: (o: Order) => void; onTrack: (id: string) => void; hidden: boolean; draft: string; setDraft: (s: string) => void; voice: ReturnType<typeof useVoice>;
   onMenu: () => void; city: City; address: string; budget: number; onCredits: () => void;
-  auto: boolean; onAuto: (on: boolean) => Promise<void>; /** Status of the order on the map. */ order: OrderStatus | null;
+  /** Status of the order on the map. */ order: OrderStatus | null;
 }) {
   const [turns, setTurns] = useState<TurnView[]>([]);
   const [conversation, setConversation] = useState<string | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
-  /** The bill that arrived in this visit. One restored after a reload never counts down by itself. */
-  const [fresh, setFresh] = useState<string | null>(null);
-  const [switching, setSwitching] = useState(false);
   const [status, setStatus] = useState('');
   const [online, setOnline] = useState(navigator.onLine);
   const end = useRef<HTMLDivElement>(null);
@@ -208,10 +179,10 @@ export function Chat({ cart, onCart, busy, setBusy, checkoutRef, activity, onAct
         patch((t) => ({ ...t, events: [...t.events, event] }));
         if (event.type === 'conversation') setConversation(event.conversation_id);
         if (event.type === 'cart') onCart(event.cart);
-        if (event.type === 'preview') { setPreview(event.preview.display_id); setFresh(event.preview.display_id); onCart(event.preview.cart); }
+        if (event.type === 'preview') { setPreview(event.preview.display_id); onCart(event.preview.cart); }
         if (event.type === 'text' || event.type === 'error') setStatus(event.type === 'text' ? event.text : event.message);
       });
-      onActivity(outcome(seen, auto));
+      onActivity(outcome(seen));
       const reply = seen.flatMap((e) => (e.type === 'text' ? [e.text] : e.type === 'error' ? [e.message] : [])).join(' ');
       if (voice.aloud) voice.speak(reply);
       else genie.say(reply.slice(0, 110));
@@ -224,10 +195,6 @@ export function Chat({ cart, onCart, busy, setBusy, checkoutRef, activity, onAct
       setBusy(false);
       api.cart().then(onCart).catch(() => {});
     }
-  };
-  const flip = () => {
-    setSwitching(true);
-    onAuto(!auto).then(() => { if (activity.phase === 'auto' || (activity.phase === 'approve' && preview === fresh)) onActivity({ phase: 'approve' }); setFresh(null); }).catch(() => setStatus('Could not change Auto-order. Try again.')).finally(() => setSwitching(false));
   };
   const base = () => ({ turn_id: crypto.randomUUID(), ...(conversation ? { conversation_id: conversation } : {}) });
   const say = (message: string) => void run({ ...base(), message }, message);
@@ -247,7 +214,7 @@ export function Chat({ cart, onCart, busy, setBusy, checkoutRef, activity, onAct
   const roomy = useSyncExternalStore(onRoomy, () => ROOMY.matches);
   const beside = !atHome && !order && roomy;
   const restart = () => { voice.hush(); started.current = true; setTurns([]); setConversation(null); setPreview(null); onActivity({ phase: 'start' }); };
-  const ask = <Ask city={city} budget={budget} auto={auto} busy={busy} aloud={voice.aloud} speak={voice.speak} onSay={say} />;
+  const ask = <Ask city={city} budget={budget} busy={busy} aloud={voice.aloud} speak={voice.speak} onSay={say} />;
   return (
     <section className={`chat${atHome ? ' home' : beside ? ' beside' : ''}`} aria-label="Chat with Genie" inert={hidden}>
       {atHome ? (
@@ -293,7 +260,7 @@ export function Chat({ cart, onCart, busy, setBusy, checkoutRef, activity, onAct
                 if (e.type === 'order') return <OrderCard key={i} initial={e.order} onStatus={onOrder} onTrack={onTrack} />;
                 if (e.type === 'preview') {
                   return (
-                    <PreviewCard key={i} place={namesCity(address, city) ? address : `${address}, ${city}`} preview={e.preview} current={e.preview.display_id === preview} auto={auto && e.preview.display_id === fresh} hold={!online || voice.listening || draft.trim() !== ''} cart={cart} busy={busy} onStale={onStale} onMenu={onMenu} onRefresh={() => say('checkout')}
+                    <PreviewCard budget={budget} key={i} place={namesCity(address, city) ? address : `${address}, ${city}`} preview={e.preview} current={e.preview.display_id === preview} cart={cart} busy={busy} onStale={onStale} onMenu={onMenu} onRefresh={() => say('checkout')}
                       onAnswer={(type) => void run({ ...base(), action: { type, display_id: e.preview.display_id } }, `[${type}]`)} />
                   );
                 }
@@ -325,9 +292,8 @@ export function Chat({ cart, onCart, busy, setBusy, checkoutRef, activity, onAct
           )}
           <button className="primary" disabled={busy || !online || !draft.trim()}>Send</button>
         </form>
-        <div className="auto">
-          <button type="button" role="switch" aria-checked={auto} disabled={switching} onClick={flip}><i />Auto-order</button>
-          <p>{auto ? `On. Genie places orders up to ${inr(HIGH_VALUE_THRESHOLD)} for you, and you can stop each one.` : 'Off. Genie asks before every order.'}</p>
+        <div className="consent-note">
+          <p className="hint">You confirm every order. Above ₹2,000, Genie asks twice.</p>
         </div>
       </div>
       {atHome && <p className="rather"><button className="link" onClick={onMenu}>Browse menu</button><button className="link" onClick={onCredits}>Photo and map credits</button></p>}

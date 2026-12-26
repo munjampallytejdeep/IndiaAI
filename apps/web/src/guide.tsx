@@ -5,7 +5,7 @@ import { TripMap } from './scene.tsx';
 import { TripPanel, type Tracking } from './tracking.tsx';
 
 /** Where the customer is. Worked out from real results, never from what a model says. */
-export type Phase = 'start' | 'working' | 'answer' | 'choose' | 'approve' | 'approve_again' | 'auto' | 'stale' | 'tracking' | 'problem';
+export type Phase = 'start' | 'working' | 'answer' | 'choose' | 'approve' | 'approve_again' | 'stale' | 'tracking' | 'problem';
 export interface Activity { phase: Phase; doing?: string; tool?: ToolName }
 
 export const STATUS_LINE: Record<OrderStatus, string> = {
@@ -24,7 +24,6 @@ export function guidance(a: Activity, cart: Cart | null, order: OrderStatus | nu
     case 'choose': return 'No exact match, but these fit. Choose one.';
     case 'approve': return 'Check the bill, then press Confirm order.';
     case 'approve_again': return 'This is a large order, so confirm once more. Nothing is ordered yet.';
-    case 'auto': return 'Ordering this for you. Press Stop to change it.';
     case 'stale': return 'That bill is out of date. Get a new preview when you are ready.';
     case 'problem': return 'Something went wrong. Your cart is safe, so try again.';
     case 'tracking': if (order) return STATUS_LINE[order]; break;

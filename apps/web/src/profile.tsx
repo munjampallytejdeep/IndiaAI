@@ -86,15 +86,13 @@ function useSubmit(action: (form: FormData) => Promise<void>) {
   return { error, busy, submit };
 }
 
-/** No option is chosen beforehand: spending without a final question must be the customer's own decision. */
 function OrderFields() {
   return (
-    <fieldset className="choices">
-      <legend className="sr">How should Genie order?</legend>
-      <label><input type="radio" name="auto_order" value="on" required /><span><strong>Order it for me</strong>Genie picks the food, shows the bill for 6 seconds and places the order. You can stop it. Above ₹2,000 it always asks.</span></label>
-      <label><input type="radio" name="auto_order" value="off" required /><span><strong>Ask me first</strong>Genie prepares everything and waits until you confirm the bill.</span></label>
-      <p className="hint">You can switch this at any time.</p>
-    </fieldset>
+    <div className="stack">
+      <p className="notice">Review the dishes, delivery address and total. Confirm only when everything looks right.</p>
+      <p>Above ₹2,000, Genie asks twice. You can decline or edit the cart before checkout.</p>
+      <p className="hint">This demo simulates delivery. No payment is taken.</p>
+    </div>
   );
 }
 
@@ -102,11 +100,11 @@ const STEPS = [
   ['Create your account', 'It takes four short steps.'],
   ['Where should we deliver?', 'This sets the restaurants and delivery times you see.'],
   ['What do you eat?', 'Every search and every order follows this.'],
-  ['How should Genie order?', 'Choose how much you want to do yourself.'],
+  ['You confirm every order', 'Genie prepares the cart and waits for your yes.'],
 ] as const;
 const STEP_NAMES = ['Account', 'Place', 'Food', 'Ordering'];
 /** What Genie says beside each step. */
-const HOST_LINES = ['Good to meet you. What should I use to log you in?', 'Where should I bring your food?', 'What do you eat? I will follow it on every order.', 'Shall I order by myself, or ask you first?'];
+const HOST_LINES = ['Good to meet you. What should I use to log you in?', 'Where should I bring your food?', 'What do you eat? I will follow it on every order.', 'I always wait for your confirmation.'];
 
 export function AuthPage({ meta, onReady }: { meta: Meta | null; /** The second value is true for a new account. */ onReady: (p: Profile, isNew: boolean) => void }) {
   const [mode, setMode] = useState<'login' | 'signup'>('login');
@@ -115,7 +113,7 @@ export function AuthPage({ meta, onReady }: { meta: Meta | null; /** The second 
   const form = useRef<HTMLFormElement>(null);
   const { error, busy, submit } = useSubmit(async (data) => {
     const [email, password] = [String(data.get('email')), String(data.get('password'))];
-    onReady(mode === 'login' ? await api.login(email, password) : await api.signup({ email, password, auto_order: data.get('auto_order') === 'on', ...(await readProfile(data)) }), mode === 'signup');
+    onReady(mode === 'login' ? await api.login(email, password) : await api.signup({ email, password, auto_order: false, ...(await readProfile(data)) }), mode === 'signup');
   });
   useEffect(() => { if (step > 0) form.current?.querySelector<HTMLElement>('.step.now input')?.focus(); }, [step]);
 

@@ -153,3 +153,10 @@ export function discard(root: THREE.Object3D) {
     if (o instanceof THREE.Mesh || o instanceof THREE.Sprite) ([] as THREE.Material[]).concat(o.material as THREE.Material).forEach((m) => m.dispose());
   });
 }
+
+/** Avoid expensive shadows and repeated warm-up draws on CPU-rendered WebGL. */
+export function softwareGraphics(renderer: THREE.WebGLRenderer) {
+  const gl = renderer.getContext();
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  return Boolean(info && /swiftshader|llvmpipe|software rasterizer|softpipe/i.test(String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL))));
+}

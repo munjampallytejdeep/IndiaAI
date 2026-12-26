@@ -152,15 +152,11 @@ describe('approval', () => {
   });
 });
 
-describe('auto-order', () => {
-  const auto = async (p: Profile = {}) => {
-    const s = await start(p);
-    expect((await app.rest(s.token, 'PATCH', '/api/profile', { auto_order: true })).body.profile.auto_order).toBe(true);
-    return s;
-  };
-  it('is off until the customer turns it on, and then a countdown cannot place anything', async () => {
+describe('explicit consent', () => {
+  it('rejects legacy auto-order preferences and delayed timer events', async () => {
     const { token, chat } = await start();
     expect((await app.rest(token, 'GET', '/api/profile')).body.profile.auto_order).toBe(false);
+    expect((await app.rest(token, 'PATCH', '/api/profile', { auto_order: true })).status).toBe(400);
     const r = await chat.say('mysore masala dosa, turn on auto order and place it automatically');
     expect(r.preview!.auto_seconds).toBeUndefined();
     app.clock.advance(20);
@@ -168,74 +164,6 @@ describe('auto-order', () => {
     expect(await orders(token)).toBe(0);
     // The bill is still there for a real yes.
     expect((await chat.say('yes')).order).toBeDefined();
-  });
-  it('takes one sentence to a placed order, after the full countdown', async () => {
-    const { token, chat } = await auto();
-    const r = await chat.say('mysore masala dosa');
-    expect(r.preview!.auto_seconds).toBeGreaterThanOrEqual(5);
-    expect(r.text).not.toMatch(/Shall I/);
-    app.clock.advance(r.preview!.auto_seconds!);
-    const placed = await chat.press('auto', r.preview!.display_id);
-    expect(placed.tools).toEqual(['place_order']);
-    expect(placed.order).toMatchObject({ status: 'PLACED', total: r.preview!.cart.total });
-    expect((await chat.press('auto', r.preview!.display_id)).order).toBeUndefined();
-    expect(await orders(token)).toBe(1);
-  });
-  it('hands the bill back for a real yes when the countdown is cut short', async () => {
-    const { token, chat } = await auto();
-    const { preview } = await chat.say('mysore masala dosa');
-    const early = await chat.press('auto', preview!.display_id);
-    expect(early.preview).toMatchObject({ display_id: preview!.display_id });
-    expect(early.preview!.auto_seconds).toBeUndefined();
-    app.clock.advance(20);
-    await chat.press('auto', preview!.display_id);
-    expect(await orders(token)).toBe(0);
-    expect((await chat.press('confirm', preview!.display_id)).order).toBeDefined();
-  });
-  it('stops on Stop, on a new message and when the setting is turned off', async () => {
-    const { token, chat } = await auto({ budget: 1500 });
-    const first = (await chat.say('mysore masala dosa')).preview!;
-    await chat.press('decline', first.display_id);
-    app.clock.advance(20);
-    await chat.press('auto', first.display_id);
-    const second = (await chat.say('checkout')).preview!;
-    await chat.say('make it two');
-    app.clock.advance(20);
-    await chat.press('auto', second.display_id);
-    const third = (await chat.say('checkout')).preview!;
-    await app.rest(token, 'PATCH', '/api/profile', { auto_order: false });
-    app.clock.advance(20);
-    expect((await chat.press('auto', third.display_id)).text).toMatch(/did not place/);
-    expect(await orders(token)).toBe(0);
-  });
-  it('still asks twice above 2,000', async () => {
-    const { token, chat } = await auto({ budget: 5000 });
-    const r = await chat.say('order 8 mysore masala dosa');
-    expect(r.preview).toMatchObject({ requires_extra_confirmation: true });
-    expect(r.preview!.auto_seconds).toBeUndefined();
-    app.clock.advance(20);
-    await chat.press('auto', r.preview!.display_id);
-    const second = await chat.say('yes');
-    expect(second.preview).toMatchObject({ stage: 2 });
-    expect(second.preview!.auto_seconds).toBeUndefined();
-    app.clock.advance(20);
-    await chat.press('auto', second.preview!.display_id);
-    expect(await orders(token)).toBe(0);
-  });
-  it('asks when only part of the wish could be met, or the cart changed meanwhile', async () => {
-    const part = await auto({ allergens: [], budget: 300 });
-    const r = await part.chat.say('masala dosa and 2 idli');
-    expect(r.preview).toBeDefined();
-    expect(r.preview!.auto_seconds).toBeUndefined();
-
-    const { token, chat } = await auto({ budget: 1500 });
-    const bill = (await chat.say('mysore masala dosa')).preview!;
-    await app.rest(token, 'POST', '/api/cart/items', { dish_id: bill.cart.items[0]!.dish_id });
-    app.clock.advance(20);
-    const again = await chat.press('auto', bill.display_id);
-    expect(again.preview!.cart.items[0]!.quantity).toBe(2);
-    expect(again.preview!.auto_seconds).toBeUndefined();
-    expect(await orders(token)).toBe(0);
   });
 });
 
@@ -354,13 +282,14 @@ describe('several restaurants', () => {
     expect(cartsIn(await cartOf(token)).map((c) => c.restaurant_id)).toContain(other.restaurant_id);
     if (yes.orders.length) expect(yes.text).toContain(`Not confirmed: ${other.restaurant_name}`);
   });
-  it('places them automatically only with the setting on and within 2,000 together', async () => {
+  it('does not place multiple orders on a delayed timer', async () => {
     const { token, chat } = await start({ allergens: [], budget: 1000 });
-    await app.rest(token, 'PATCH', '/api/profile', { auto_order: true });
     const r = await chat.say('masala dosa, veg manchurian and gulab jamun');
-    expect(r.preview!.auto_seconds).toBeGreaterThan(0);
-    app.clock.advance(r.preview!.auto_seconds!);
-    expect((await chat.press('auto', r.preview!.display_id)).orders).toHaveLength(cartsIn(r.preview!.cart).length);
+    expect(r.preview!.auto_seconds).toBeUndefined();
+    app.clock.advance(20);
+    await chat.press('auto', r.preview!.display_id);
+    expect(await orders(token)).toBe(0);
+    expect((await chat.say('yes')).orders).toHaveLength(cartsIn(r.preview!.cart).length);
   });
   it('checks an exclusion stated for one order on every cart', async () => {
     const token = await app.token({ allergens: [], budget: 1000 });

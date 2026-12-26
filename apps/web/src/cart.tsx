@@ -91,8 +91,8 @@ export function Counter({ name, count, disabled, onCount }: { name: string; coun
   );
 }
 
-export function CartPanel({ cart, busy, reviewing, auto, onChange, onCheckout, onMenu }: {
-  cart: Cart | null; busy: boolean; /** A bill is already waiting in the chat. */ reviewing: boolean; /** Auto-order is on. */ auto: boolean;
+export function CartPanel({ cart, busy, reviewing, onChange, onCheckout, onMenu }: {
+  cart: Cart | null; busy: boolean; /** A bill is already waiting in the chat. */ reviewing: boolean;
   onChange: (c: Cart) => void; onCheckout: () => void; /** All restaurants, or the menu of one. */ onMenu: (place?: { id: string; name: string }) => void;
 }) {
   const { saving, setCount, clear, notice } = useCartEdit(cart, onChange);
@@ -129,10 +129,14 @@ export function CartPanel({ cart, busy, reviewing, auto, onChange, onCheckout, o
       <div className="sum">
         {notice}
         <button className="link" disabled={busy} onClick={() => onMenu()}>Add more dishes</button>
+        {carts.length === 1 && <div className="line hint" aria-live="polite">
+          <span>{cart.budget.source === 'meal' ? 'Meal limit' : 'Usual budget'} · {cart.budget.exclusive ? 'under ' : ''}{inr(cart.budget.limit)}</span>
+          <strong>{cart.budget.limit >= cart.total ? inr(Math.max(0, cart.budget.limit - cart.total - (cart.budget.exclusive ? 1 : 0))) + ' left' : 'Over budget'}</strong>
+        </div>}
         {limits.length > 0 && <p className="hint">This meal: {limits.join(', ')}</p>}
         {carts.length > 1 && <p className="hint">{carts.length} restaurants, so {carts.length} deliveries. You confirm them together.</p>}
         <div className="line grand"><span>Total</span><span data-testid="cart-total">{inr(totalOf(cart))}</span></div>
-        {!reviewing && <button className="primary" disabled={locked} onClick={onCheckout}>{auto ? 'Order now' : 'Review order'}</button>}
+        {!reviewing && <button className="primary" disabled={locked} onClick={onCheckout}>Review order</button>}
         <button className="link" disabled={locked} onClick={clear}>Clear cart</button>
       </div>
     </>

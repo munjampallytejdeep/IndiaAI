@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { MapControls } from 'three/addons/controls/MapControls.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { OrderStatus } from '@twiggy/contracts';
-import { copies, discard, fuse, group, mesh, puff, random, v3 } from './kit.ts';
+import { softwareGraphics, copies, discard, fuse, group, mesh, puff, random, v3 } from './kit.ts';
 
 export type View = 'route' | 'rider' | 'free';
 interface Point { lat: number; lng: number }
@@ -248,8 +248,9 @@ export async function createMap(host: HTMLElement, city: string, first: Trip, on
   const data = (await (await fetch(`/maps/${city.toLowerCase()}.json`)).json()) as CityData;
   // Throws when WebGL is unavailable; the page keeps its written status and progress line.
   const renderer = new THREE.WebGLRenderer({ antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
-  renderer.shadowMap.enabled = true;
+  const lowPower = softwareGraphics(renderer);
+  renderer.setPixelRatio(lowPower ? 0.7 : Math.min(window.devicePixelRatio, 1.75));
+  renderer.shadowMap.enabled = !lowPower;
   host.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
@@ -441,11 +442,11 @@ export async function createMap(host: HTMLElement, city: string, first: Trip, on
   const loop = (now: number) => {
     frame = requestAnimationFrame(loop);
     // 40 frames a second is smooth enough and spares phone batteries. Reduced motion refreshes twice a second.
-    if (document.hidden || now - last < (still.matches ? 500 : 24)) return;
+    if (document.hidden || now - last < (still.matches ? 500 : lowPower ? 150 : 24)) return;
     const gap = now - last;
     last = now;
     slow = gap > 55 && gap < 1000 ? slow + 1 : Math.max(0, slow - 0.5);
-    if (slow > 25) { slow = -1e9; renderer.setPixelRatio(1); fit(); }
+    if (!lowPower && slow > 25) { slow = -1e9; renderer.setPixelRatio(1); fit(); }
     const dt = still.matches ? 0 : Math.min(0.06, gap / 1000);
     time += dt;
     draw(dt);

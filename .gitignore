@@ -14,3 +14,4 @@ evals/private/
 *.log
 *.dump
 *.tsbuildinfo
+*.zip

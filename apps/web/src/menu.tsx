@@ -124,7 +124,7 @@ function Dishes({ id, cart, onCart }: { id: string; cart: Cart | null; onCart: (
 }
 
 /** Browse and fill the cart by hand. Every change goes through the same cart rules as the chat. */
-export function MenuBrowser({ start, auto, cart, onCart, onClose, onReview }: { start: MenuStart; auto: boolean; cart: Cart | null; onCart: (c: Cart) => void; onClose: () => void; onReview: () => void }) {
+export function MenuBrowser({ start, cart, onCart, onClose, onReview }: { start: MenuStart; cart: Cart | null; onCart: (c: Cart) => void; onClose: () => void; onReview: () => void }) {
   const place0 = start && 'id' in start ? start : null;
   const [place, setPlace] = useState(place0?.id ?? null);
   const [title, setTitle] = useState(place0?.name ?? '');
@@ -141,7 +141,7 @@ export function MenuBrowser({ start, auto, cart, onCart, onClose, onReview }: { 
       {place ? <Dishes key={place} id={place} cart={cart} onCart={onCart} /> : <Restaurants first={start && 'cuisine' in start ? start.cuisine : ''} cart={cart} onCart={onCart} onPick={(id, name) => { setPlace(id); setTitle(name); }} />}
       <footer className="line">
         <strong role="status">{count ? `${plural(count, 'item')}, ${inr(totalOf(cart!))}` : 'Nothing added yet'}</strong>
-        <button className="primary" disabled={!count} onClick={onReview}>{auto ? 'Order now' : 'Review order'}</button>
+        <button className="primary" disabled={!count} onClick={onReview}>Review order</button>
       </footer>
     </>
   );

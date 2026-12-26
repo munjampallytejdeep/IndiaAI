@@ -10,9 +10,8 @@ const DOING: Record<string, number> = {
 interface Now { at: number; who: string; what: string; yours?: boolean; stopped?: boolean }
 
 /** Worked out from real results only: the tool that is running, the cart, and the order's own status. */
-function now({ phase, tool, doing }: Activity, items: number, order: OrderStatus | null, auto: boolean): Now {
+function now({ phase, tool, doing }: Activity, items: number, order: OrderStatus | null): Now {
   if (phase === 'working') return { at: tool ? DOING[tool] ?? 0 : 0, who: 'Genie is working', what: doing ?? 'Reading your message' };
-  if (phase === 'auto') return { at: 3, who: 'Genie is ordering for you', what: 'Press Stop on the bill to change it' };
   if (phase === 'approve') return { at: 3, who: 'Your turn', what: 'Confirm the bill. The rest happens by itself', yours: true };
   if (phase === 'approve_again') return { at: 3, who: 'Your turn', what: `Confirm once more, because it is above ${inr(2000)}`, yours: true };
   if (phase === 'stale') return { at: 3, who: 'Your turn', what: 'Get a new bill', yours: true };
@@ -26,12 +25,12 @@ function now({ phase, tool, doing }: Activity, items: number, order: OrderStatus
     case 'CANCELLED': return { at: 4, who: 'Cancelled', what: 'Nothing will be delivered', stopped: true };
     default:
   }
-  if (items) return { at: 2, who: 'Your turn', what: auto ? 'Add more, or press Order now' : 'Add more, or press Review order', yours: true };
+  if (items) return { at: 2, who: 'Your turn', what: 'Add more, or press Review order', yours: true };
   return { at: 0, who: 'Your turn', what: 'Tell Genie what you feel like eating', yours: true };
 }
 
-export function Rail({ activity, items, order, auto, onAlerts }: { activity: Activity; items: number; order: OrderStatus | null; auto: boolean; /** Offered while an order is moving and the browser has not been asked. */ onAlerts: (() => void) | null }) {
-  const n = now(activity, items, order, auto);
+export function Rail({ activity, items, order, onAlerts }: { activity: Activity; items: number; order: OrderStatus | null; /** Offered while an order is moving and the browser has not been asked. */ onAlerts: (() => void) | null }) {
+  const n = now(activity, items, order);
   return (
     <section className={`rail${n.yours ? ' yours' : ''}${n.stopped ? ' stopped' : ''}`} aria-label="Order progress">
       <div className="rail-now"><strong role="status">{n.who}</strong><span>{n.what}</span></div>

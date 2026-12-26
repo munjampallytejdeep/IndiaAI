@@ -7,4 +7,9 @@ data
 evals/reports
 test-results
 playwright-report
-packages/db/src/generatedtwiggy_genie_v1
+packages/db/src/generated
+twiggy_genie_v1
+
+**/node_modules
+**/.env*
+*.zip

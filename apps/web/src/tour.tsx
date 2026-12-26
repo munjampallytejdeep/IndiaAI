@@ -9,9 +9,9 @@ const remember = () => { try { localStorage.setItem(KEY, '1'); } catch { /* show
 
 const STEPS: { title: string; text: string; at?: string[] }[] = [
   { title: 'Namaste, I am Genie', text: 'You say what you want. I find it, check it, order it and follow it to your door. Let me show you how this page works.', at: ['.home > .host', '.guide .host'] },
-  { title: 'Talk to me here', text: 'Answer my three questions, or type or speak in your own words. I also understand “make it two” and “swap the naan”.', at: ['.ask', '.composer'] },
+  { title: 'Talk to me here', text: 'Answer my three questions, or type or speak in your own words. I also understand “make it two” and “swap the naan”.', at: ['.ask .asked', '.composer'] },
   { title: 'See what is happening', text: 'This line shows every step and who is working now: you, me, the restaurant or the rider. When it says “Your turn”, I am waiting for you.', at: ['.rail'] },
-  { title: 'Let me order by myself', text: 'With Auto-order on, I show the bill for 6 seconds and then place it. With it off, I wait for your yes. Above ₹2,000 I always ask.', at: ['.auto'] },
+  { title: 'Review before ordering', text: 'Check the bill, then say yes or press Confirm. Above ₹2,000 I ask twice.', at: ['.consent-note'] },
   { title: 'Your rules', text: 'I follow your diet and allergies in every search and every order. Press Change to edit them.', at: ['.prefs'] },
   { title: 'After you order', text: 'Cooking, the ride and the delivery run by themselves, in about two minutes. You can watch them on the map. This is a demo, so no real food is sent.' },
 ];
