@@ -200,7 +200,7 @@ export const CartItemSchema = z.strictObject({
   quantity,
   line_total: rupees,
 });
-export const CartSchema = z.strictObject({
+const OneCartSchema = z.strictObject({
   version,
   restaurant_id: sourceId.nullable(),
   restaurant_name: z.string().nullable(),
@@ -212,13 +212,23 @@ export const CartSchema = z.strictObject({
   budget: z.strictObject({ limit: rupees, exclusive: z.boolean(), source: z.enum(['profile', 'meal']) }),
   constraints: ConstraintsSchema,
 });
+/** One restaurant per cart. Carts filled at other restaurants are listed only when asked for. */
+export const CartSchema = OneCartSchema.extend({
+  separate: z.array(OneCartSchema).optional().describe('Carts at other restaurants. Each is its own order.'),
+});
 export type Cart = z.infer<typeof CartSchema>;
+/** Every cart that holds something, the current one first. */
+export const cartsIn = (c: Cart): Cart[] => [c, ...(c.separate ?? [])].filter((x) => x.items.length > 0);
+export const totalOf = (c: Cart): number => cartsIn(c).reduce((n, x) => n + x.total, 0);
 
-export const PreviewSchema = z.strictObject({
-  cart: CartSchema,
+const OnePreviewSchema = z.strictObject({
+  cart: OneCartSchema,
   confirmation_id: z.string(),
   expires_at: timestamp,
   requires_extra_confirmation: z.boolean(),
+});
+export const PreviewSchema = OnePreviewSchema.extend({
+  separate: z.array(OnePreviewSchema).optional().describe('Previews of the carts at other restaurants, each with its own confirmation_id.'),
 });
 export type Preview = z.infer<typeof PreviewSchema>;
 
@@ -270,6 +280,10 @@ export const CartInputSchema = z.strictObject({
   replace_dish_id: sourceId.optional().describe('Required for swap: the line being replaced.'),
   expected_version: version.optional().describe('Reject the write if the cart changed since this version.'),
   constraints: ConstraintsInputSchema.optional().describe('Meal limits stated by the user. Kept through later edits.'),
+  separate_order: z.boolean().optional().describe(
+    'true keeps one cart per restaurant and works on the one this dish belongs to, instead of failing with RESTAURANT_CONFLICT. '
+    + 'Each cart becomes its own order.',
+  ),
 }).refine((v) => (v.action === 'swap') === (v.replace_dish_id !== undefined), {
   message: 'replace_dish_id is required for swap and not allowed otherwise',
   path: ['replace_dish_id'],
@@ -277,7 +291,9 @@ export const CartInputSchema = z.strictObject({
 export type CartInput = z.infer<typeof CartInputSchema>;
 export const PlaceInputSchema = z.strictObject({ confirmation_id: z.string().min(1).max(200) });
 export const OrderRefSchema = z.strictObject({ order_id: orderId });
-const Empty = z.strictObject({});
+const WithSeparate = z.strictObject({
+  include_separate: z.boolean().optional().describe('true also returns carts at other restaurants made with separate_order.'),
+});
 
 export const ErrorBodySchema = z.strictObject({
   code: z.enum(ERROR_CODES),
@@ -310,13 +326,13 @@ export const TOOLS = {
     z.strictObject({ restaurant_id: sourceId, ...filterShape }), MenuDataSchema, true,
   ),
   add_to_cart: tool(
-    'Add, set, remove or swap a cart line. The whole resulting cart is checked; a rejected change leaves the cart untouched. One restaurant per cart.',
+    'Add, set, remove or swap a cart line. The whole resulting cart is checked; a rejected change leaves the cart untouched. One restaurant per cart; separate_order starts another cart for another restaurant.',
     CartInputSchema, CartSchema, false,
   ),
-  view_cart: tool('Show the current cart.', Empty, CartSchema, true),
+  view_cart: tool('Show the current cart.', WithSeparate, CartSchema, true),
   preview_order: tool(
     'Revalidate the cart and issue a single-use confirmation_id valid for five minutes. Show the preview to the user and wait for their explicit approval before place_order.',
-    Empty, PreviewSchema, false,
+    WithSeparate, PreviewSchema, false,
   ),
   place_order: tool(
     'Place the previewed order. Call only after the user approved the preview they saw. Totals above Rs 2,000 return a challenge with a new confirmation_id that needs a second approval.',
@@ -344,6 +360,7 @@ export type ChatRequest = z.infer<typeof ChatRequestSchema>;
 
 export interface DisplayedPreview {
   display_id: string;
+  /** Includes the carts at other restaurants. One yes covers everything shown, as one order per restaurant. */
   cart: Cart;
   expires_at: string;
   stage: 1 | 2;

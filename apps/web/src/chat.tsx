@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode, type RefObject } from 'react';
-import { HIGH_VALUE_THRESHOLD } from '@twiggy/contracts';
+import { HIGH_VALUE_THRESHOLD, totalOf } from '@twiggy/contracts';
 import type { Cart, ChatEvent, ChatRequest, DisplayedPreview, Order, OrderStatus } from '@twiggy/contracts';
 import { ApiError, api } from './api.ts';
-import { DishFacts, Items, OrderCard, inr } from './cart.tsx';
+import { DishFacts, Items, OrderCard, byName, inr, linesOf, stateOf } from './cart.tsx';
 import { GeniePlace, genie, useTip } from './genie.tsx';
 import { guidance, type Activity } from './guide.tsx';
 import { Photo } from './photo.tsx';
@@ -84,23 +84,28 @@ function PreviewCard({ preview, current, auto, hold, cart, busy, onAnswer, onRef
 }) {
   const now = useNow(current);
   const left = Math.max(0, Math.ceil((Date.parse(preview.expires_at) - now) / 1000));
-  const changed = cart !== null && cart.version !== preview.cart.version;
+  const changed = cart !== null && stateOf(cart) !== stateOf(preview.cart);
   const usable = current && left > 0 && !changed;
-  const { cart: c } = preview;
+  const carts = byName(preview.cart);
+  const total = totalOf(preview.cart);
   const counting = usable && auto && preview.auto_seconds !== undefined;
-  const declared = [...new Set(c.items.flatMap((i) => i.allergens))];
+  const declared = [...new Set(linesOf(preview.cart).flatMap((i) => i.allergens))];
   const stale = current && !usable;
   useEffect(() => { if (stale) onStale(); }, [stale, onStale]);
   return (
     <section className={`bill preview ${usable ? '' : 'spent'}`} aria-label="Order preview">
-      <h3>{preview.stage === 2 ? 'Second confirmation' : 'Your order'}</h3>
-      <p className="hint">{c.restaurant_name}, about {c.eta_minutes} min</p>
-      <Items items={c.items} />
+      <h3>{preview.stage === 2 ? 'Second confirmation' : carts.length > 1 ? `Your ${carts.length} orders` : 'Your order'}</h3>
+      {carts.map((c) => (
+        <section key={c.restaurant_id} className="from" aria-label={c.restaurant_name!}>
+          <div className="line"><p className="hint">{c.restaurant_name}, about {c.eta_minutes} min</p>{carts.length > 1 && <span className="hint">{inr(c.total)}</span>}</div>
+          <Items items={c.items} />
+        </section>
+      ))}
       {usable && preview.requires_extra_confirmation && (
-        <p className="notice">{preview.stage === 2 ? `Nothing is ordered yet. ${inr(c.total)} is above ₹2,000, so please confirm once more.` : 'Orders above ₹2,000 need two confirmations.'}</p>
+        <p className="notice">{preview.stage === 2 ? `Nothing is ordered yet. ${inr(total)} is above ₹2,000, so please confirm once more.` : 'Orders above ₹2,000 need two confirmations.'}</p>
       )}
       <div className="decide">
-        <div className="line grand"><strong>Total</strong><strong>{inr(c.total)}</strong></div>
+        <div className="line grand"><strong>Total</strong><strong>{inr(total)}</strong></div>
         {/* Beside the button, so a long bill cannot scroll it out of sight. */}
         <p className="hint" data-testid="declared">{declared.length ? `Declares ${declared.map(allergenLabel).join(', ')}.` : 'No declared allergens.'} Cross-contact is possible.</p>
         {counting && !busy && <Countdown seconds={preview.auto_seconds!} hold={hold} onDone={() => onAnswer('auto')} />}
@@ -113,7 +118,7 @@ function PreviewCard({ preview, current, auto, hold, cart, busy, onAnswer, onRef
         )}
         {usable && !counting && (
           <div className="row">
-            <button className="primary" disabled={busy} onClick={() => onAnswer('confirm')}>{preview.stage === 2 ? `Yes, place order for ${inr(c.total)}` : 'Confirm order'}</button>
+            <button className="primary" disabled={busy} onClick={() => onAnswer('confirm')}>{preview.stage === 2 ? `Yes, place order for ${inr(total)}` : carts.length > 1 ? `Confirm ${carts.length} orders` : 'Confirm order'}</button>
             <button className="quiet" disabled={busy} onClick={() => onAnswer('decline')}>Not now</button>
             {preview.stage === 1 && <button className="link" disabled={busy} onClick={onMenu}>Add more dishes</button>}
           </div>

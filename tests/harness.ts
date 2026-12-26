@@ -101,6 +101,7 @@ export function chatSession(url: string, bearer: string) {
       tools: find('tool_end').map((e) => e.tool),
       preview: find('preview').at(-1)?.preview,
       order: find('order').at(-1)?.order,
+      orders: find('order').map((e) => e.order),
       cart: find('cart').at(-1)?.cart,
       errors: find('error'),
       phase: find('done')[0]?.phase,

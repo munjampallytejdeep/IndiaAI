@@ -36,6 +36,9 @@ const session = async (p: Promise<Session>) => {
   return s.profile;
 };
 
+/** Browsing shows every restaurant and dish the diet and allergies allow. The budget is checked when a dish is added. */
+const ANY_PRICE = '100000';
+
 export const api = {
   meta: () => json<Meta>('GET', '/api/meta'),
   profile: () => session(json<Session>('GET', '/api/profile')),
@@ -43,10 +46,11 @@ export const api = {
   signup: (body: Signup) => session(json<Session>('POST', '/api/auth/signup', body)),
   logout: async () => { await send('POST', '/api/auth/logout', {}); csrf = ''; },
   saveProfile: async (patch: ProfilePatch) => (await json<{ profile: Profile }>('PATCH', '/api/profile', patch)).profile,
-  restaurants: (filters: Record<string, string>) => json<SearchData>('GET', `/api/restaurants?${new URLSearchParams({ ...filters, limit: '50' })}`),
-  menu: (id: string) => json<MenuData>('GET', `/api/restaurants/${id}/menu?limit=50`),
+  restaurants: (filters: Record<string, string>) => json<SearchData>('GET', `/api/restaurants?${new URLSearchParams({ max_total: ANY_PRICE, ...filters, limit: '50' })}`),
+  menu: (id: string) => json<MenuData>('GET', `/api/restaurants/${id}/menu?limit=50&max_total=${ANY_PRICE}`),
   cart: () => json<Cart>('GET', '/api/cart'),
-  editCart: (input: CartInput) => json<Cart>('POST', '/api/cart/items', input),
+  /** Dishes from another restaurant start a separate order beside the first. */
+  editCart: (input: CartInput) => json<Cart>('POST', '/api/cart/items', { ...input, separate_order: true }),
   clearCart: () => json<Cart>('DELETE', '/api/cart'),
   order: (id: string) => json<Order>('GET', `/api/orders/${id}`),
   route: (id: string) => json<OrderRoute>('GET', `/api/orders/${id}/route`),

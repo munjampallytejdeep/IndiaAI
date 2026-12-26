@@ -163,7 +163,7 @@ export function createApp({ db, config, log, interpreter, clock = systemClock }:
   app.get('/api/restaurants/:id/menu', auth, async (req, res) => {
     res.json(await commerce.getMenu(user(res), param(req, 'id'), queryFilters(req.query)));
   });
-  app.get('/api/cart', auth, async (_req, res) => void res.json(await commerce.viewCart(user(res))));
+  app.get('/api/cart', auth, async (_req, res) => void res.json(await commerce.viewCart(user(res), true)));
   app.post('/api/cart/items', auth, async (req, res) => {
     res.json(await commerce.updateCart(user(res), CartInputSchema.parse(req.body)));
   });

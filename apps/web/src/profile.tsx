@@ -85,12 +85,14 @@ const STEPS = [
   ['What do you eat?', 'Every search and every order follows this.'],
   ['How should Genie order?', 'Choose how much you want to do yourself.'],
 ] as const;
+const STEP_NAMES = ['Account', 'Place', 'Food', 'Ordering'];
 /** What Genie says beside each step. */
 const HOST_LINES = ['Good to meet you. What should I use to log you in?', 'Where should I bring your food?', 'What do you eat? I will follow it on every order.', 'Shall I order by myself, or ask you first?'];
 
 export function AuthPage({ meta, onReady }: { meta: Meta | null; onReady: (p: Profile) => void }) {
   const [mode, setMode] = useState<'login' | 'signup'>('login');
   const [step, setStep] = useState(0);
+  const [shown, setShown] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const { error, busy, submit } = useSubmit(async (data) => {
     const [email, password] = [String(data.get('email')), String(data.get('password'))];
@@ -101,6 +103,8 @@ export function AuthPage({ meta, onReady }: { meta: Meta | null; onReady: (p: Pr
   const signup = mode === 'signup';
   const spoken = signup ? HOST_LINES[step]! : 'Namaste, I am Genie. Tell me what you feel like eating and I will order it.';
   useEffect(() => { genie.say(spoken); if (step > 0) genie.move(step === 3 ? 'present' : 'nod'); }, [spoken, step]);
+  const grade = signup ? step + 1 : 0;
+  useEffect(() => genie.grade(grade), [grade]);
   // Genie looks where the customer is typing, and shuts his eyes for a password.
   const watch = (el: EventTarget & Element, on: boolean) => {
     const secret = on && el instanceof HTMLInputElement && el.type === 'password';
@@ -117,21 +121,22 @@ export function AuthPage({ meta, onReady }: { meta: Meta | null; onReady: (p: Pr
   const panel = (i: number) => ({ className: `step${i === step ? ' now' : ''}`, hidden: i !== step, disabled: i !== step && !busy && !lastStep });
   const [title, line] = signup ? STEPS[step]! : ['Log in', 'Welcome back.'];
   return (
-    <div className="auth">
+    <div className="auth" data-grade={grade}>
       <div className="auth-side">
-        <GeniePlace shot="table" />
+        <GeniePlace shot="welcome" />
         <p className="brand"><img src="/icon.svg" alt="" width={36} height={36} />Twiggy Genie</p>
         <p className="pitch" key={spoken}>{spoken}</p>
       </div>
       <main className="auth-form">
-        <h1>{title}</h1>
-        <p className="lead">{line}</p>
+        <div className="auth-title" key={title}><h1>{title}</h1><p className="lead">{line}</p></div>
+        {signup && <ol className="progress" aria-label="Steps">{STEP_NAMES.map((name, i) => <li key={name} className={i < step ? 'past' : ''} aria-current={i === step ? 'step' : undefined}>{name}</li>)}</ol>}
         <form ref={form} className="stack" onSubmit={onSubmit} key={mode} onFocus={(e) => watch(e.target, true)} onBlur={(e) => watch(e.target, false)}>
           <fieldset {...panel(0)}>
             <label>Email<input name="email" type="email" required autoComplete="email" /></label>
             <label>Password{signup && ' (10 characters or more)'}
-              <input name="password" type="password" required minLength={signup ? 10 : 1} autoComplete={signup ? 'new-password' : 'current-password'} />
+              <input name="password" type={shown ? 'text' : 'password'} required minLength={signup ? 10 : 1} autoComplete={signup ? 'new-password' : 'current-password'} />
             </label>
+            <button type="button" className="link reveal" aria-pressed={shown} onClick={() => setShown(!shown)}>{shown ? 'Hide' : 'Show'} what I typed</button>
           </fieldset>
           {signup && <fieldset {...panel(1)}><PlaceFields meta={meta} /></fieldset>}
           {signup && <fieldset {...panel(2)}><FoodFields /></fieldset>}

@@ -9,13 +9,15 @@ import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { cloth, copies, group, mat, mesh, paint, puff, random } from './kit.ts';
 import { layTable } from './table.ts';
 
-/** table: behind the laid table. tall: smoke and all. bust: head and shoulders. */
-export type Shot = 'table' | 'tall' | 'bust';
+/** welcome: the whole login page, with dishes circling Genie. table: behind the laid table. tall: smoke and all. bust: head and shoulders. */
+export type Shot = 'welcome' | 'table' | 'tall' | 'bust';
 export type Move = 'idle' | 'wave' | 'present' | 'nod' | 'think' | 'clap';
 export type Mood = 'warm' | 'glad' | 'thinking' | 'sorry' | 'shy';
 export interface Stage {
   show(host: HTMLElement, shot: Shot): void;
   move(move: Move): void;
+  /** Colour of the evening behind Genie, one for each step of the login page. */
+  grade(step: number): void;
   mood(mood: Mood): void;
   /** Move the lips through these words. Without a voice the pace is a normal speaking pace. */
   say(text: string): void;
@@ -26,6 +28,10 @@ export interface Stage {
   look(point: { x: number; y: number } | null): void;
 }
 
+/** Wall, light from behind, light from the front. */
+const GRADES = [
+  ['#ffd9a8', '#5fe0b4', '#ffe6c8'], ['#ffb060', '#ffb13d', '#ffe2bd'], ['#7fb4ff', '#6fb2ff', '#f3e6da'], ['#8ce89a', '#7cf09a', '#fff0cf'], ['#ff8fb0', '#ff6f9c', '#ffe0d0'],
+] as const;
 const LETTERS_PER_SECOND = 15;
 const SOUNDS: [RegExp, string][] = [
   [/[pbm]/, 'PP'], [/[fv]/, 'FF'], [/[td]/, 'DD'], [/[kgcqx]/, 'KK'], [/[jy]/, 'CH'], [/[sz]/, 'SS'], [/[nl]/, 'NN'], [/r/, 'RR'], [/[ah]/, 'AA'], [/e/, 'E'], [/i/, 'I'], [/[o0-9]/, 'O'], [/[uw]/, 'U'],
@@ -155,16 +161,63 @@ function fade(material: THREE.MeshStandardMaterial) {
   };
 }
 
+/** Real photos of dishes, each on a brass plate, circling Genie on a tilted ring. */
+const PLATES = ['masala-dosa', 'veg-dum-biryani', 'gulab-jamun', 'paneer-butter-masala', 'pani-puri', 'veg-hakka-noodles', 'idli-sambar', 'chole-bhature'];
+async function platter() {
+  const pictures = new THREE.TextureLoader();
+  const photos = await Promise.all(PLATES.map((p) => pictures.loadAsync(`/photos/${p}.webp`)));
+  const brass = mat('#d9a24a', 0.26, 1);
+  const outline = [[0, -0.02], [0.09, -0.02], [0.14, -0.004], [0.168, 0.014], [0.176, 0.016], [0.17, 0.006], [0.14, -0.014], [0.09, -0.03], [0, -0.03]] as const;
+  const dish = new THREE.LatheGeometry(outline.map(([x, y]) => new THREE.Vector2(x, y)), 72).rotateX(Math.PI / 2);
+  const plates = photos.map((photo) => {
+    photo.colorSpace = THREE.SRGBColorSpace;
+    photo.anisotropy = 8;
+    // The photos are 4:3; the plate takes the square in the middle.
+    photo.repeat.set(0.72, 0.96);
+    photo.offset.set(0.14, 0.02);
+    const food = mesh(new THREE.CircleGeometry(0.15, 72), new THREE.MeshStandardMaterial({ map: photo, roughness: 0.55, envMapIntensity: 0.7 }), 0, 0, 0.004);
+    return group(mesh(dish, brass), food);
+  });
+  const root = group(...plates);
+  const move = (time: number, open: number, eye: THREE.Vector3) => plates.forEach((p, i) => {
+    const a = (i / plates.length) * Math.PI * 2 + time * 0.16 + (1 - open) * 4;
+    const front = Math.cos(a);
+    // The near side of the ring is low, so a plate never crosses Genie's face.
+    p.position.set(Math.sin(a) * 1.02 * open, 0.66 - front * 0.4 + Math.sin(time * 0.9 + i * 2) * 0.02, -0.72 + front * 0.62 * open);
+    p.scale.setScalar(Math.max(0.001, open * (0.92 + front * 0.1)));
+    p.lookAt(eye.x * 0.6, eye.y + 0.9, eye.z);
+    p.rotateZ(Math.sin(time * 0.35 + i) * 0.25);
+  });
+  return { root, move };
+}
+
+/** Sparks drifting up from the table. */
+function embers(count: number) {
+  const r = random('embers');
+  const seeds = Array.from({ length: count }, () => ({ x: (r() - 0.5) * 3.6, z: -1.8 + r() * 2.1, speed: 0.05 + r() * 0.11, at: r(), sway: 0.03 + r() * 0.09 }));
+  const spots = new THREE.BufferAttribute(new Float32Array(count * 3), 3);
+  const g = new THREE.BufferGeometry().setAttribute('position', spots);
+  const root = new THREE.Points(g, new THREE.PointsMaterial({ map: puff(), color: '#ffb84d', size: 0.035, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+  root.frustumCulled = false;
+  const move = (time: number) => {
+    seeds.forEach((s, i) => { const t = (s.at + time * s.speed) % 1; spots.setXYZ(i, s.x + Math.sin(time * 0.7 + i) * s.sway, -0.1 + t * 1.8, s.z); });
+    spots.needsUpdate = true;
+  };
+  return { root, move };
+}
+
 function smoke(count: number) {
   const puffs = Array.from({ length: count }, () => new THREE.Sprite(new THREE.SpriteMaterial({ map: puff(), color: '#a9d8cb', transparent: true, depthWrite: false, opacity: 0 })));
   const root = group(...puffs);
-  const move = (time: number) => puffs.forEach((s, i) => {
+  /** burst above 0 is the thick cloud Genie arrives in. */
+  const move = (time: number, burst = 0) => puffs.forEach((s, i) => {
     const t = (time * 0.11 + i / count) % 1;
     const wide = 0.035 + 0.2 * t ** 1.3;
     s.position.set(Math.sin(t * 5.2 + time * 0.35) * 0.11 * (1 - t) + Math.sin(i * 7.3) * wide * 0.75, 0.06 + t * 0.95, Math.cos(i * 4.1) * wide * 0.45 + 0.05);
-    s.scale.setScalar(0.1 + wide * 1.7);
+    s.position.y += burst * 0.25;
+    s.scale.setScalar((0.1 + wide * 1.7) * (1 + burst * 1.6));
     s.material.rotation = i + time * 0.2;
-    s.material.opacity = Math.sin(Math.PI * Math.min(1, t * 1.04)) ** 0.7 * 0.5;
+    s.material.opacity = Math.sin(Math.PI * Math.min(1, t * 1.04)) ** 0.7 * (0.5 + burst * 0.3);
   });
   return { root, move };
 }
@@ -202,7 +255,13 @@ export async function createStage(): Promise<Stage> {
   scene.background = new THREE.Color('#0d0906');
   scene.environmentIntensity = 0.75;
   scene.environmentRotation.y = 1.2;
-  scene.add(evening());
+  const wall = evening();
+  scene.add(wall);
+  const sparks = embers(110);
+  sparks.root.visible = false;
+  scene.add(sparks.root);
+  const tint = GRADES[0].map((c) => new THREE.Color(c));
+  const goal = GRADES[0].map((c) => new THREE.Color(c));
   light.dispose();
   pmrem.dispose();
 
@@ -260,6 +319,10 @@ export async function createStage(): Promise<Stage> {
   let time = 0;
   let last = 0;
   let blink = 2;
+  let ring: Awaited<ReturnType<typeof platter>> | null = null;
+  let ringAsked = false;
+  /** 0 before Genie rises out of the smoke, 1 once everything is in place. */
+  let arrived = 1;
   const gaze = new THREE.Vector2();
   const weights = head.morphTargetInfluences!;
   const index = head.morphTargetDictionary!;
@@ -304,7 +367,11 @@ export async function createStage(): Promise<Stage> {
   const frameUp = () => {
     const wide = camera.aspect;
     const sway = still.matches ? 0 : Math.sin(time * 0.23) * 0.035;
-    if (shot === 'table') {
+    if (shot === 'welcome') {
+      const far = Math.max(3.05, 2.5 / Math.min(wide, 1.4) + 1.1) + (1 - arrived) * 0.9;
+      camera.position.set(sway * 1.6, 0.8, far);
+      camera.lookAt(0, 0.56, -0.5);
+    } else if (shot === 'table') {
       // Wide banners put Genie on the right, beside the words.
       const far = wide > 1.6 ? 2.75 : wide > 1.2 ? 2.95 : 3.55;
       camera.position.set(sway + 0.1, 0.62, far - 0.6);
@@ -321,11 +388,22 @@ export async function createStage(): Promise<Stage> {
   const draw = (dt: number) => {
     if (!host?.clientWidth || !host.clientHeight) return;
     mixer.update(dt);
-    genie.position.set(0, (still.matches ? 0 : Math.sin(time * 1.1) * 0.012) - 0.86, -0.62);
+    if (still.matches) arrived = 1;
+    else if (arrived < 1) arrived = Math.min(1, arrived + dt / 2.6);
+    const rise = 1 - (1 - arrived) ** 3;
+    genie.position.set(0, (still.matches ? 0 : Math.sin(time * 1.1) * 0.012) - 0.86 - (1 - rise) * 0.75, -0.62);
+    tint.forEach((c, i) => c.lerp(goal[i]!, 1 - Math.exp(-dt * 2.2)));
+    wall.material.color.copy(tint[0]!);
+    rim.color.copy(tint[1]!);
+    sun.color.copy(tint[2]!);
+    if (shot === 'welcome') {
+      sparks.move(still.matches ? 3 : time);
+      ring?.move(still.matches ? 0.6 : time, THREE.MathUtils.smoothstep(arrived, 0.3, 1), camera.position);
+    }
     genie.updateMatrixWorld(true);
     aim(dt);
     express(dt);
-    mist.move(still.matches ? 3 : time);
+    mist.move(still.matches ? 3 : time, 1 - rise);
     if (table.root.visible) table.move(still.matches ? 1.4 : time);
     frameUp();
     renderer.render(scene, camera);
@@ -333,9 +411,13 @@ export async function createStage(): Promise<Stage> {
   const fit = () => {
     if (!host?.clientWidth || !host.clientHeight) return;
     const [w, h] = [host.clientWidth, host.clientHeight];
+    // At most about two million pixels, so a very large screen stays smooth.
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75, Math.max(0.75, Math.sqrt(2.1e6 / (w * h)))));
     renderer.setSize(w, h);
     camera.aspect = w / h;
     if (shot === 'table' && camera.aspect > 1.2) camera.setViewOffset(w, h, w * (camera.aspect > 1.6 ? -0.3 : -0.24), 0, w, h);
+    // On a wide login page Genie stands left of the form.
+    else if (shot === 'welcome' && camera.aspect > 1.35) camera.setViewOffset(w, h, w * 0.17, 0, w, h);
     else camera.clearViewOffset();
     camera.updateProjectionMatrix();
     draw(0);
@@ -346,7 +428,7 @@ export async function createStage(): Promise<Stage> {
     requestAnimationFrame(step);
     if (!host || !seen || document.hidden || still.matches) return;
     // 30 frames a second for the full table, which is the heaviest picture.
-    if (shot === 'table' && now - last < 30) return;
+    if ((shot === 'table' || shot === 'welcome') && now - last < 30) return;
     const dt = Math.min(0.06, (now - last) / 1000);
     last = now;
     time += dt;
@@ -368,7 +450,26 @@ export async function createStage(): Promise<Stage> {
       host?.classList.remove('ready');
       host = next;
       shot = how;
-      table.root.visible = how === 'table';
+      const welcome = how === 'welcome';
+      table.root.visible = how === 'table' || welcome;
+      sparks.root.visible = welcome;
+      rim.intensity = welcome ? 3.4 : 1.5;
+      if (ring) ring.root.visible = welcome;
+      if (welcome) arrived = 0;
+      else { arrived = 1; GRADES[0].forEach((c, i) => goal[i]!.set(c)); }
+      if (welcome && !ringAsked) {
+        ringAsked = true;
+        // Only the login page needs these pictures. It is complete without them if one fails.
+        platter().then(async (p) => {
+          if (shot !== 'welcome') { ringAsked = false; return; }
+          // Prepared in the background, so typing is never held up.
+          await renderer.compileAsync(p.root, camera, scene);
+          ring = p;
+          p.root.visible = shot === 'welcome';
+          scene.add(p.root);
+          settle();
+        }).catch(() => {});
+      }
       next.appendChild(renderer.domElement);
       size.observe(next);
       fit();
@@ -380,6 +481,7 @@ export async function createStage(): Promise<Stage> {
       if (still.matches || (m === 'idle' && playing !== clips.get('think'))) return;
       play(m, m === 'idle');
     },
+    grade(n) { (GRADES[n] ?? GRADES[0]).forEach((c, i) => goal[i]!.set(c)); settle(); },
     mood(m) { mood = m; settle(); },
     say(text) {
       if (still.matches || !text) return;

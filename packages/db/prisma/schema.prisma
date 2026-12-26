@@ -14,7 +14,7 @@ model User {
   createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   profile       Profile?
   credentials   Credential[]
-  cart          Cart?
+  carts         Cart[]
   confirmations Confirmation[]
   orders        Order[]
   conversations Conversation[]
@@ -90,13 +90,16 @@ model Dish {
 
 model Cart {
   id           String         @id @default(uuid()) @db.Uuid
-  userId       String         @unique @map("user_id") @db.Uuid
+  userId       String         @map("user_id") @db.Uuid
+  /// The cart that plain cart tools act on. A partial unique index in the migration allows one per user.
+  active       Boolean        @default(true)
   restaurantId String?        @map("restaurant_id")
   version      Int            @default(1)
   constraints  Json           @default("{}")
   user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   lines        CartLine[]
 
+  @@unique([userId, restaurantId])
   @@map("carts")
 }
 

@@ -13,6 +13,7 @@ let failed = false;
 let standing: HTMLElement | null = null;
 let after: ReturnType<typeof setTimeout> | undefined;
 let base: Mood = 'warm';
+let step = 0;
 const listeners = new Set<() => void>();
 const watcher = new IntersectionObserver((entries) => {
   for (const e of entries) { const p = places.find((x) => x.host === e.target); if (p) p.seen = e.isIntersecting; }
@@ -29,13 +30,15 @@ function stand() {
 function start() {
   if (starting) return;
   starting = true;
-  import('./three/genie.ts').then((m) => m.createStage()).then((s) => { stage = s; stand(); s.move('wave'); })
+  import('./three/genie.ts').then((m) => m.createStage()).then((s) => { stage = s; stand(); s.grade(step); s.move('wave'); })
     .catch(() => { failed = true; listeners.forEach((l) => l()); });
 }
 
 /** What Genie acts out. Each call answers something that has already happened on the page. */
 export const genie = {
   move: (m: Move) => stage?.move(m),
+  /** Colour of the login page. Kept in case the 3D scene is still loading. */
+  grade: (n: number) => { step = n; stage?.grade(n); },
   /** The face to keep until told otherwise. */
   mood: (m: Mood) => { base = m; clearTimeout(after); stage?.mood(m); },
   /** A face for a moment. */

@@ -1,10 +1,19 @@
 import { useEffect, useState } from 'react';
-import type { Cart, CartInput, Order, OrderStatus } from '@twiggy/contracts';
+import { cartsIn, totalOf, type Cart, type CartInput, type Order, type OrderStatus } from '@twiggy/contracts';
 import { ApiError, api } from './api.ts';
 import { Photo } from './photo.tsx';
 import { DIET_LABEL, allergenLabel } from './profile.tsx';
 
 export const inr = (n: number) => `₹${n.toLocaleString('en-IN')}`;
+/** Every line at every restaurant. */
+export const linesOf = (cart: Cart | null) => (cart ? cartsIn(cart).flatMap((c) => c.items) : []);
+export const countOf = (cart: Cart | null) => linesOf(cart).reduce((n, i) => n + i.quantity, 0);
+export const quantityOf = (cart: Cart | null, dishId: string) => linesOf(cart).find((i) => i.dish_id === dishId)?.quantity ?? 0;
+/** Restaurants keep their place on the page while their dishes change. */
+export const byName = (cart: Cart) => cartsIn(cart).sort((a, b) => a.restaurant_name!.localeCompare(b.restaurant_name!));
+export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+/** The state of every order in the cart, to tell whether a bill still matches it. */
+export const stateOf = (cart: Cart) => cartsIn(cart).map((c) => `${c.restaurant_id}:${c.version}`).sort().join();
 const VEG = { veg: 'Veg', egg: 'Contains egg', nonveg: 'Non-veg' } as const;
 
 /** The green, brown or red square that Indian menus print beside a dish. */
@@ -51,11 +60,6 @@ export function useCartEdit(cart: Cart | null, onChange: (c: Cart) => void) {
           message: `That makes ${inr(total)}, over your ${inr(Number(error.details.limit))} limit.`,
           fix: { label: `Raise limit to ${inr(limit)}`, run: () => api.editCart({ ...input, constraints: { max_total: limit, user_approved_change: true } }) },
         });
-      } else if (input && error?.code === 'RESTAURANT_CONFLICT') {
-        setProblem({
-          message: `${error.message}`,
-          fix: { label: 'Clear cart and add this', run: async () => { await api.clearCart(); return api.editCart({ dish_id: input.dish_id, action: 'add' }); } },
-        });
       } else {
         setProblem({ message: error?.message ?? 'Could not update the cart.' });
         void api.cart().then(onChange).catch(() => {});
@@ -89,40 +93,45 @@ export function Counter({ name, count, disabled, onCount }: { name: string; coun
 
 export function CartPanel({ cart, busy, reviewing, auto, onChange, onCheckout, onMenu }: {
   cart: Cart | null; busy: boolean; /** A bill is already waiting in the chat. */ reviewing: boolean; /** Auto-order is on. */ auto: boolean;
-  onChange: (c: Cart) => void; onCheckout: () => void; onMenu: () => void;
+  onChange: (c: Cart) => void; onCheckout: () => void; /** All restaurants, or the menu of one. */ onMenu: (place?: { id: string; name: string }) => void;
 }) {
   const { saving, setCount, clear, notice } = useCartEdit(cart, onChange);
   if (!cart) return <p className="hint">Loading your cart…</p>;
   const locked = busy || saving;
-  if (!cart.items.length) {
-    return <div className="empty"><p>Your cart is empty. Ask Genie, or pick from a menu.</p><button className="quiet" onClick={onMenu}>Browse menu</button></div>;
+  const carts = byName(cart);
+  if (!carts.length) {
+    return <div className="empty"><p>Your cart is empty. Ask Genie, or pick from a menu.</p><button className="quiet" onClick={() => onMenu()}>Browse menu</button></div>;
   }
-  const c = cart.constraints;
-  const limits = [
-    cart.budget.source === 'meal' && `${cart.budget.exclusive ? 'under' : 'up to'} ${inr(cart.budget.limit)}`,
+  const limits = [...new Set(carts.flatMap(({ budget, constraints: c }) => [
+    budget.source === 'meal' && `${budget.exclusive ? 'under' : 'up to'} ${inr(budget.limit)}`,
     c.diet && DIET_LABEL[c.diet], ...(c.exclude_allergens ?? []).map((a) => `no ${allergenLabel(a)}`), c.max_eta_minutes && `within ${c.max_eta_minutes} min`,
     c.min_spice && `spice ${c.min_spice} or more`, c.max_spice !== undefined && c.max_spice < 5 && `spice ${c.max_spice} or less`,
-  ].filter(Boolean);
+  ]).filter(Boolean))];
   return (
     <>
-      <p className="hint">{cart.restaurant_name}</p>
-      <ul className="items">
-        {cart.items.map((i) => (
-          <li key={i.dish_id} className="with-photo">
-            <Photo name={i.name} />
-            <div>
-              <strong>{i.name}</strong>
-              {i.allergens.length > 0 && <p className="facts">Declares {i.allergens.map(allergenLabel).join(', ')}</p>}
-              <div className="line"><Counter name={i.name} count={i.quantity} disabled={locked} onCount={(n) => setCount(i.dish_id, n)} /><span>{inr(i.line_total)}</span></div>
-            </div>
-          </li>
-        ))}
-      </ul>
+      {carts.map((c) => (
+        <section key={c.restaurant_id} className="from" aria-label={c.restaurant_name!}>
+          <div className="line"><button className="link" disabled={busy} title={`Open the menu of ${c.restaurant_name}`} onClick={() => onMenu({ id: c.restaurant_id!, name: c.restaurant_name! })}>{c.restaurant_name}</button><span className="hint">{c.eta_minutes} min</span></div>
+          <ul className="items">
+            {c.items.map((i) => (
+              <li key={i.dish_id} className="with-photo">
+                <Photo name={i.name} />
+                <div>
+                  <strong>{i.name}</strong>
+                  {i.allergens.length > 0 && <p className="facts">Declares {i.allergens.map(allergenLabel).join(', ')}</p>}
+                  <div className="line"><Counter name={i.name} count={i.quantity} disabled={locked} onCount={(n) => setCount(i.dish_id, n)} /><span>{inr(i.line_total)}</span></div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
       <div className="sum">
         {notice}
-        <button className="link" disabled={busy} onClick={onMenu}>Add more dishes</button>
+        <button className="link" disabled={busy} onClick={() => onMenu()}>Add more dishes</button>
         {limits.length > 0 && <p className="hint">This meal: {limits.join(', ')}</p>}
-        <div className="line grand"><span>Total</span><span data-testid="cart-total">{inr(cart.total)}</span></div>
+        {carts.length > 1 && <p className="hint">{carts.length} restaurants, so {carts.length} deliveries. You confirm them together.</p>}
+        <div className="line grand"><span>Total</span><span data-testid="cart-total">{inr(totalOf(cart))}</span></div>
         {!reviewing && <button className="primary" disabled={locked} onClick={onCheckout}>{auto ? 'Order now' : 'Review order'}</button>}
         <button className="link" disabled={locked} onClick={clear}>Clear cart</button>
       </div>

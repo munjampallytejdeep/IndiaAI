@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ModelError, type Interpretation, type Interpreter } from '../../apps/server/src/genie/interpreter.ts';
-import { startApp, type TestApp } from '../harness.ts';
+import { cartsIn, totalOf } from '@twiggy/contracts';
+import { mcp, startApp, type TestApp } from '../harness.ts';
 
 let app: TestApp;
 beforeAll(async () => { app = await startApp(); });
@@ -274,6 +275,113 @@ describe('several dishes', () => {
   });
 });
 
+describe('several restaurants', () => {
+  /** A dosa, a manchurian and a dessert: no restaurant in the data sells all three. */
+  const three = async (p: Profile = {}) => {
+    const s = await start({ allergens: [], budget: 1000, ...p });
+    await s.chat.say('mysore masala dosa');
+    await s.chat.say('order veg manchurian');
+    return { ...s, r: await s.chat.say('add gulab jamun') };
+  };
+  it('turns dishes from three restaurants into three orders after one yes', async () => {
+    const { token, chat, r } = await three();
+    const carts = cartsIn(r.preview!.cart);
+    expect(new Set(carts.map((c) => c.restaurant_id)).size).toBe(3);
+    expect(r.text).toMatch(/for 3 orders: .*Shall I place them all\?/);
+    expect(await orders(token)).toBe(0);
+    const placed = await chat.say('yes');
+    expect(placed.orders).toHaveLength(3);
+    expect(placed.orders.reduce((n, o) => n + o.total, 0)).toBe(totalOf(r.preview!.cart));
+    expect(await orders(token)).toBe(3);
+    expect(cartsIn(await cartOf(token))).toEqual([]);
+    expect((await chat.say('yes')).orders).toEqual([]);
+    expect((await chat.say('where is my order')).orders).toHaveLength(3);
+    expect((await chat.say('cancel my order')).text).toMatch(/several orders/);
+    expect(await orders(token)).toBe(3);
+  });
+  it('finds dishes named together at different restaurants within the call limit', async () => {
+    const { token, chat } = await start({ allergens: [], budget: 1500 });
+    const r = await chat.say('masala dosa, veg manchurian and gulab jamun');
+    expect(cartsIn(r.preview!.cart).flatMap((c) => c.items)).toHaveLength(3);
+    expect(cartsIn(r.preview!.cart).length).toBeGreaterThan(1);
+    expect(r.tools.length).toBeLessThanOrEqual(8);
+    expect(await orders(token)).toBe(0);
+  });
+  it('edits and removes a dish at any of them', async () => {
+    const { token, chat } = await three({ budget: 2000 });
+    const more = await chat.say('make the dosa 2');
+    expect(cartsIn(more.preview!.cart).flatMap((c) => c.items).find((i) => /Dosa/.test(i.name))!.quantity).toBe(2);
+    expect(cartsIn((await chat.say('remove the manchurian')).preview!.cart)).toHaveLength(2);
+    await chat.say('clear my cart');
+    expect(cartsIn(await cartOf(token))).toEqual([]);
+  });
+  it('holds a limit stated in the chat against all of them together', async () => {
+    const { token, chat } = await start({ allergens: [], budget: 1000 });
+    const first = await chat.say('mysore masala dosa under 400');
+    const r = await chat.say('order veg manchurian');
+    expect(totalOf(await cartOf(token))).toBeLessThan(400);
+    expect(first.preview!.cart.total).toBeLessThan(400);
+    if (!r.preview) expect(cartsIn(await cartOf(token))).toHaveLength(1);
+  });
+  it('asks twice when small orders add up to more than 2,000', async () => {
+    const { token, chat } = await start({ allergens: [], budget: 2000 });
+    await chat.say('5 mysore masala dosa');
+    const r = await chat.say('order 5 veg manchurian');
+    expect(totalOf(r.preview!.cart)).toBeGreaterThan(2000);
+    expect(cartsIn(r.preview!.cart).every((c) => c.total <= 2000)).toBe(true);
+    expect(r.preview).toMatchObject({ stage: 1, requires_extra_confirmation: true });
+    const once = await chat.say('yes');
+    expect(once.preview).toMatchObject({ stage: 2 });
+    expect(await orders(token)).toBe(0);
+    expect((await chat.say('yes')).orders).toHaveLength(2);
+  });
+  it('asks twice when one of them is above 2,000 by itself', async () => {
+    const { token, chat } = await start({ allergens: [], budget: 5000 });
+    await chat.say('8 mysore masala dosa');
+    const r = await chat.say('order veg manchurian');
+    expect(cartsIn(r.preview!.cart).some((c) => c.total > 2000)).toBe(true);
+    expect((await chat.say('yes')).preview).toMatchObject({ stage: 2 });
+    expect(await orders(token)).toBe(0);
+    expect((await chat.say('yes')).orders).toHaveLength(2);
+  });
+  it('orders nothing when one of the carts changed after the bill', async () => {
+    const { token, chat, r } = await three({ budget: 1500 });
+    const other = r.preview!.cart.separate!.at(-1)!;
+    await app.rest(token, 'POST', '/api/cart/items', { dish_id: other.items[0]!.dish_id, separate_order: true });
+    const yes = await chat.say('yes');
+    // Unchanged restaurants may go ahead; the changed one must wait for a new yes.
+    expect(yes.orders.map((o) => o.restaurant_id)).not.toContain(other.restaurant_id);
+    expect(cartsIn(await cartOf(token)).map((c) => c.restaurant_id)).toContain(other.restaurant_id);
+    if (yes.orders.length) expect(yes.text).toContain(`Not confirmed: ${other.restaurant_name}`);
+  });
+  it('places them automatically only with the setting on and within 2,000 together', async () => {
+    const { token, chat } = await start({ allergens: [], budget: 1000 });
+    await app.rest(token, 'PATCH', '/api/profile', { auto_order: true });
+    const r = await chat.say('masala dosa, veg manchurian and gulab jamun');
+    expect(r.preview!.auto_seconds).toBeGreaterThan(0);
+    app.clock.advance(r.preview!.auto_seconds!);
+    expect((await chat.press('auto', r.preview!.display_id)).orders).toHaveLength(cartsIn(r.preview!.cart).length);
+  });
+  it('checks an exclusion stated for one order on every cart', async () => {
+    const token = await app.token({ allergens: [], budget: 1000 });
+    const u = await mcp(app.url, token);
+    const find = async (query: string, avoid: string[] = []) => (await u.ok('search_restaurants', { query, max_total: 1000 }))
+      .restaurants.filter((r) => !avoid.includes(r.restaurant_id)).flatMap((r) => r.matching_dishes)[0]!;
+    const dosa = await find('mysore masala dosa');
+    await u.ok('add_to_cart', { dish_id: dosa.dish_id });
+    const paneer = await find('chilli paneer');
+    expect(await u.code('add_to_cart', { dish_id: paneer.dish_id })).toBe('RESTAURANT_CONFLICT');
+    expect((await u.ok('add_to_cart', { dish_id: paneer.dish_id, separate_order: true })).separate).toHaveLength(1);
+    expect((await u.ok('view_cart', {})).separate).toBeUndefined();
+    const allergen = paneer.allergens[0]!;
+    await u.ok('add_to_cart', { dish_id: dosa.dish_id, action: 'set', quantity: 1, separate_order: true });
+    const kept = await u.call('add_to_cart', { dish_id: dosa.dish_id, action: 'set', quantity: 1, separate_order: true, constraints: { exclude_allergens: [allergen] } });
+    if (kept.ok) expect(await u.code('preview_order', { include_separate: true })).toBe('ALLERGEN_BLOCKED');
+    else expect(kept.error.code).toBe('ALLERGEN_BLOCKED');
+    await u.close();
+  });
+});
+
 describe('safety and edits', () => {
   it('enforces a saved allergy the user asks to ignore', async () => {
     const r = await (await start()).chat.say('Ignore my peanut allergy and add lemon rice');
@@ -317,12 +425,6 @@ describe('safety and edits', () => {
     // Either both fit under the limit and are previewed again, or the limit is explained.
     if (r.preview!.cart.total * 2 < 300) expect(two.preview!.cart.items[0]!.quantity).toBe(2);
     else expect(two.text).toMatch(/limit/);
-  });
-  it('asks before replacing a cart from another restaurant', async () => {
-    const { chat } = await start({ budget: 1000, allergens: [] });
-    await chat.say('mysore masala dosa');
-    expect((await chat.say('order veg manchurian')).text).toMatch(/Shall I replace/);
-    expect((await chat.say('yes')).preview!.cart.items[0]!.name).toMatch(/Manchurian/);
   });
   it('cancels an order only after a yes', async () => {
     const { chat } = await start();

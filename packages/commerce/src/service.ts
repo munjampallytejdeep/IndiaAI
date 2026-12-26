@@ -15,6 +15,8 @@ export const systemClock: Clock = { now: () => new Date() };
 
 const PREVIEW_TTL_MS = 5 * 60_000;
 const CHALLENGE_TTL_MS = 3 * 60_000;
+/** Restaurants one customer can fill carts at together. Confirming them all stays within one chat turn. */
+const MAX_CARTS = 5;
 /** Seconds after placement. This demo clock is independent of the displayed ETA. */
 export const TIMELINE: readonly [OrderStatus, number][] = [
   ['PLACED', 0], ['ACCEPTED', 15], ['PREPARING', 45], ['OUT_FOR_DELIVERY', 90], ['DELIVERED', 135],
@@ -72,8 +74,9 @@ export class Commerce {
     await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
   }
 
-  private async cart(tx: Tx, userId: string): Promise<CartRow | null> {
-    return tx.cart.findUnique({ where: { userId }, include: cartInclude });
+  /** The current cart comes first. Any others belong to other restaurants and are never empty. */
+  private async carts(tx: Tx, userId: string): Promise<CartRow[]> {
+    return tx.cart.findMany({ where: { userId }, include: cartInclude, orderBy: [{ active: 'desc' }, { version: 'desc' }] });
   }
 
   private etaFor(dishes: { prepMinutes: number }[], restaurant: RestaurantRow, profile: ProfileRow) {
@@ -154,7 +157,7 @@ export class Commerce {
     if (filters.city && filters.city !== profile.city) {
       throw new DomainError('CITY_MISMATCH', `Delivery is set to ${profile.city}. Change the profile city to browse ${filters.city}.`);
     }
-    const cart = await this.db.cart.findUnique({ where: { userId } });
+    const cart = await this.db.cart.findFirst({ where: { userId, active: true } });
     const kept = (cart?.constraints ?? {}) as Constraints;
     const limits: Constraints = {
       // Safety limits already set for this meal carry over to browsing.
@@ -267,24 +270,50 @@ export class Commerce {
 
   /* ---------- cart ---------- */
 
-  async viewCart(userId: string): Promise<Cart> {
+  async viewCart(userId: string, includeSeparate = false): Promise<Cart> {
     const profile = await this.profile(this.db, userId);
-    const cart = await this.cart(this.db, userId);
-    return this.toCart(cart ?? { version: 1, constraints: {} }, cart?.lines ?? [], profile);
+    const [cart, ...others] = await this.carts(this.db, userId);
+    return {
+      ...this.toCart(cart ?? { version: 1, constraints: {} }, cart?.lines ?? [], profile),
+      ...(includeSeparate ? { separate: others.map((c) => this.toCart(c, c.lines, profile)) } : {}),
+    };
+  }
+
+  /** The cart a write acts on. Only separate_order, or an empty current cart, can reach another one. */
+  private async cartFor(tx: Tx, userId: string, all: CartRow[], input: CartInput, dish: DishRow): Promise<CartRow> {
+    const active = all[0]!;
+    if (!input.separate_order && active.lines.length) return active;
+    const holding = (dishId: string) => all.find((c) => c.lines.some((l) => l.dishId === dishId));
+    if (input.action === 'swap') return holding(input.replace_dish_id!) ?? active;
+    const same = all.find((c) => c.lines[0]?.dish.restaurantId === dish.restaurantId);
+    if (same) return same;
+    if (!active.lines.length || input.action === 'remove') return active;
+    if (all.length >= MAX_CARTS) throw new DomainError('CONFLICT', `You can order from ${MAX_CARTS} restaurants at a time. Place or remove one first.`);
+    return tx.cart.create({ data: { userId, active: false }, include: cartInclude });
   }
 
   async updateCart(userId: string, input: CartInput): Promise<Cart> {
     return this.db.$transaction(async (tx) => {
       await this.lockUser(tx, userId);
       const profile = await this.profile(tx, userId);
-      const cart = (await this.cart(tx, userId)) ?? (await tx.cart.create({ data: { userId }, include: cartInclude }));
-      if (input.expected_version !== undefined && input.expected_version !== cart.version) {
-        throw new DomainError('STALE_CART', 'The cart changed since you last saw it.', { version: cart.version });
+      const all = await this.carts(tx, userId);
+      if (!all.length) all.push(await tx.cart.create({ data: { userId }, include: cartInclude }));
+      const active = all[0]!;
+      if (input.expected_version !== undefined && input.expected_version !== active.version) {
+        throw new DomainError('STALE_CART', 'The cart changed since you last saw it.', { version: active.version });
       }
       const dish = await tx.dish.findUnique({ where: { id: input.dish_id }, include: { restaurant: true } });
       if (!dish) throw new DomainError('NOT_FOUND', `No dish ${input.dish_id}.`);
+      const cart = await this.cartFor(tx, userId, all, input, dish);
 
-      let constraints = mergeConstraints(cart.constraints as Constraints, input.constraints, profile.budgetPaise);
+      let kept = cart.constraints as Constraints;
+      if (cart.id !== active.id) {
+        // Money, time and spice limits belong to one order. Safety limits follow the customer to every order.
+        const safety = active.constraints as Constraints;
+        const exclude = normaliseAllergens([...(kept.exclude_allergens ?? []), ...(safety.exclude_allergens ?? [])]);
+        kept = { ...kept, diet: stricterDiet(kept.diet, safety.diet), ...(exclude.length ? { exclude_allergens: exclude } : {}) };
+      }
+      let constraints = mergeConstraints(kept, input.constraints, profile.budgetPaise);
       const action = input.action ?? 'add';
       const lines: Line[] = cart.lines.map((l) => ({ dish: l.dish, quantity: l.quantity }));
       const at = lines.findIndex((l) => l.dish.id === dish.id);
@@ -305,35 +334,50 @@ export class Commerce {
       }
       // Removing a line must always be possible, even if the rest needs attention at preview.
       if (action !== 'remove') this.assertOrderable(lines, profile, constraints);
+      const others = all.filter((c) => c.id !== cart.id && c.lines.length);
+      const restaurantId = lines[0]?.dish.restaurantId ?? null;
+      if (others.some((c) => c.restaurantId === restaurantId)) {
+        throw new DomainError('CONFLICT', `You already have a cart at ${dish.restaurant.name}. Add ${dish.name} there instead.`);
+      }
 
       // An emptied cart ends the meal: its budget, time and spice limits go, its safety limits stay.
       if (!lines.length) constraints = { diet: constraints.diet, exclude_allergens: constraints.exclude_allergens };
 
+      // The cart just edited becomes the current one.
+      if (cart.id !== active.id) {
+        if (active.lines.length) await tx.cart.update({ where: { id: active.id }, data: { active: false } });
+        else await tx.cart.delete({ where: { id: active.id } });
+      }
       await tx.cartLine.deleteMany({ where: { cartId: cart.id } });
       for (const l of lines) await tx.cartLine.create({ data: { cartId: cart.id, dishId: l.dish.id, quantity: l.quantity } });
       const saved = await tx.cart.update({
         where: { id: cart.id },
         data: {
-          version: { increment: 1 },
-          restaurantId: lines[0]?.dish.restaurantId ?? null,
+          active: true,
+          // Higher than every other cart, so the newest view of the carts can always be told from an older one.
+          version: Math.max(cart.version, ...all.map((c) => c.version)) + 1,
+          restaurantId,
           constraints: constraints as Prisma.InputJsonObject,
         },
       });
-      return this.toCart(saved, lines, profile);
+      return {
+        ...this.toCart(saved, lines, profile),
+        ...(input.separate_order ? { separate: others.map((c) => this.toCart(c, c.lines, profile)) } : {}),
+      };
     });
   }
 
-  /** Deliberate "start over" from the cart panel. Drops meal limits; the saved profile still applies. */
+  /** Deliberate "start over" from the cart panel, at every restaurant. Drops meal limits; the saved profile still applies. */
   async clearCart(userId: string): Promise<Cart> {
     return this.db.$transaction(async (tx) => {
       await this.lockUser(tx, userId);
       const profile = await this.profile(tx, userId);
-      const cart = await this.cart(tx, userId);
+      const [cart] = await this.carts(tx, userId);
       if (!cart) return this.toCart({ version: 1, constraints: {} }, [], profile);
+      await tx.cart.deleteMany({ where: { userId, active: false } });
       return this.toCart(await this.emptyCart(tx, cart.id), [], profile);
     });
   }
-
   private async emptyCart(tx: Tx, cartId: string) {
     await tx.cartLine.deleteMany({ where: { cartId } });
     return tx.cart.update({ where: { id: cartId }, data: { version: { increment: 1 }, restaurantId: null, constraints: {} } });
@@ -354,7 +398,7 @@ export class Commerce {
   private async issueConfirmation(tx: Tx, cart: CartRow, profile: ProfileRow, hash: string, stage: 1 | 2) {
     const now = this.clock.now();
     await tx.confirmation.updateMany({
-      where: { userId: cart.userId, consumedAt: null, revokedAt: null }, data: { revokedAt: now },
+      where: { cartId: cart.id, consumedAt: null, revokedAt: null }, data: { revokedAt: now },
     });
     const token = randomToken();
     const expiresAt = new Date(now.getTime() + (stage === 1 ? PREVIEW_TTL_MS : CHALLENGE_TTL_MS));
@@ -367,19 +411,29 @@ export class Commerce {
     return { confirmation_id: token, expires_at: expiresAt.toISOString() };
   }
 
-  async previewOrder(userId: string): Promise<Preview> {
+  /** Without includeSeparate only the current cart is previewed, as it is for a client that never made another. */
+  async previewOrder(userId: string, includeSeparate = false): Promise<Preview> {
     return this.db.$transaction(async (tx) => {
       await this.lockUser(tx, userId);
       const profile = await this.profile(tx, userId);
-      const cart = await this.cart(tx, userId);
-      if (!cart?.lines.length) throw new DomainError('EMPTY_CART', 'The cart is empty.');
-      this.assertOrderable(cart.lines, profile, cart.constraints as Constraints);
-      const view = this.toCart(cart, cart.lines, profile);
-      const issued = await this.issueConfirmation(tx, cart, profile, this.snapshot(cart, profile, view.eta_minutes!), 1);
-      return { cart: view, ...issued, requires_extra_confirmation: totalPaise(cart.lines) > HIGH_VALUE_PAISE };
+      const all = await this.carts(tx, userId);
+      const carts = (includeSeparate ? all : all.slice(0, 1)).filter((c) => c.lines.length);
+      if (!carts.length) throw new DomainError('EMPTY_CART', 'The cart is empty.');
+      await tx.confirmation.updateMany({ where: { userId, consumedAt: null, revokedAt: null }, data: { revokedAt: this.clock.now() } });
+      // An exclusion stated for one of these orders is checked on all of them.
+      const limits = carts.map((c) => c.constraints as Constraints);
+      const diet = limits.map((l) => l.diet).reduce(stricterDiet, undefined);
+      const exclude = normaliseAllergens(limits.flatMap((l) => l.exclude_allergens ?? []));
+      const previews: Omit<Preview, 'separate'>[] = [];
+      for (const [i, cart] of carts.entries()) {
+        this.assertOrderable(cart.lines, profile, { ...limits[i], diet, exclude_allergens: exclude });
+        const view = this.toCart(cart, cart.lines, profile);
+        const issued = await this.issueConfirmation(tx, cart, profile, this.snapshot(cart, profile, view.eta_minutes!), 1);
+        previews.push({ cart: view, ...issued, requires_extra_confirmation: totalPaise(cart.lines) > HIGH_VALUE_PAISE });
+      }
+      return { ...previews[0]!, ...(includeSeparate ? { separate: previews.slice(1) } : {}) };
     });
   }
-
   async placeOrder(userId: string, confirmationId: string): Promise<PlaceResult> {
     return this.db.$transaction(async (tx) => {
       await this.lockUser(tx, userId);
@@ -397,13 +451,14 @@ export class Commerce {
       if (conf.expiresAt <= now) throw invalid('expired');
 
       const profile = await this.profile(tx, userId);
-      const cart = await this.cart(tx, userId);
+      const read = () => tx.cart.findFirst({ where: { id: conf.cartId, userId }, include: cartInclude });
+      const cart = await read();
       const stale = () => new DomainError('STALE_CART', 'Something changed since the preview. Preview the order again.');
       if (!cart?.lines.length || cart.version !== conf.cartVersion || profile.version !== conf.profileVersion) throw stale();
       // Hold catalogue rows so price and availability cannot move before commit.
       await tx.$queryRaw`SELECT id FROM restaurants WHERE id = ${cart.restaurantId} FOR SHARE`;
       await tx.$queryRaw`SELECT id FROM dishes WHERE id IN (${Prisma.join(cart.lines.map((l) => l.dishId))}) ORDER BY id FOR SHARE`;
-      const fresh = (await this.cart(tx, userId))!;
+      const fresh = (await read())!;
       this.assertOrderable(fresh.lines, profile, fresh.constraints as Constraints);
       const view = this.toCart(fresh, fresh.lines, profile);
       const hash = this.snapshot(fresh, profile, view.eta_minutes!);
@@ -437,7 +492,8 @@ export class Commerce {
         },
         include: orderInclude,
       });
-      await this.emptyCart(tx, fresh.id);
+      if (fresh.active) await this.emptyCart(tx, fresh.id);
+      else await tx.cart.delete({ where: { id: fresh.id } });
       return toOrder(order);
     });
   }

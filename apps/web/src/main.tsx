@@ -1,8 +1,8 @@
 import { StrictMode, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { Cart, Order, Profile } from '@twiggy/contracts';
+import { totalOf, type Cart, type Order, type Profile } from '@twiggy/contracts';
 import { ApiError, api, type Meta } from './api.ts';
-import { CartPanel, inr } from './cart.tsx';
+import { CartPanel, countOf, inr, plural } from './cart.tsx';
 import { Chat } from './chat.tsx';
 import { AuthPage, DIET_LABEL, ProfileEditor, allergenLabel } from './profile.tsx';
 import { genie } from './genie.tsx';
@@ -55,8 +55,12 @@ function Shop({ profile, setProfile, meta }: { profile: Profile; setProfile: (p:
     return old && (old.updated_at > next.updated_at || old.status === next.status) ? all : { ...all, [next.order_id]: next };
   }), []);
   const onActivity = useCallback((a: Activity) => { setActivity(a); if (a.phase !== 'working') setMap(null); }, []);
-  const newest = Object.values(orders).reduce<Order | null>((a, b) => (a && a.created_at > b.created_at ? a : b), null);
-  const following = newest && (activity.phase === 'tracking' || (!cart?.items.length && !isOver(newest.status))) ? newest : null;
+  const count = countOf(cart);
+  const byAge = Object.values(orders).sort((a, b) => a.created_at.localeCompare(b.created_at) || a.order_id.localeCompare(b.order_id));
+  const underWay = byAge.filter((o) => !isOver(o.status));
+  // Several orders placed together: follow one that is still moving.
+  const newest = underWay.at(-1) ?? byAge.at(-1) ?? null;
+  const following = newest && (activity.phase === 'tracking' || (!count && !isOver(newest.status))) ? newest : null;
   const tracked = map === 'closed' ? null : map ? orders[map] ?? null : following;
   const tracking = useTracking(tracked, onOrder);
   const full = wide && tracked !== null;
@@ -67,10 +71,11 @@ function Shop({ profile, setProfile, meta }: { profile: Profile; setProfile: (p:
   const creditsDialog = useRef<HTMLDialogElement>(null);
   const openMenu = useCallback((start: MenuStart = null) => { cartDialog.current?.close(); setMenu((m) => ({ n: m.n + 1, start })); menuDialog.current?.showModal(); }, []);
   const browse = useCallback(() => openMenu(), [openMenu]);
+  // The login page may have been scrolled.
+  useEffect(() => { window.scrollTo(0, 0); }, []);
   useEffect(() => { api.cart().then(setCart).catch(() => {}); }, [profile.version]);
   // Late responses must not overwrite a newer cart.
   const onCart = useCallback((next: Cart) => setCart((old) => (old && old.version > next.version ? old : next)), []);
-  const count = cart?.items.reduce((n, i) => n + i.quantity, 0) ?? 0;
   const reviewing = activity.phase === 'approve' || activity.phase === 'approve_again' || activity.phase === 'auto';
   // Genie acts out what really happened: a result, a change in the cart, or news of the order.
   const status = tracked?.status ?? null;
@@ -90,7 +95,7 @@ function Shop({ profile, setProfile, meta }: { profile: Profile; setProfile: (p:
     if (cart) before.current = count;
   }, [cart, count, busy]);
   const review = () => { cartDialog.current?.close(); menuDialog.current?.close(); checkout.current(); };
-  const panel = <CartPanel cart={cart} busy={busy} reviewing={reviewing} auto={profile.auto_order} onChange={onCart} onCheckout={review} onMenu={browse} />;
+  const panel = <CartPanel cart={cart} busy={busy} reviewing={reviewing} auto={profile.auto_order} onChange={onCart} onCheckout={review} onMenu={(place) => openMenu(place ?? null)} />;
 
   return (
     <div className={`shop${full ? ' full' : ''}`}>
@@ -109,16 +114,16 @@ function Shop({ profile, setProfile, meta }: { profile: Profile; setProfile: (p:
         </nav>
       </header>
       <main className={`columns${tracked ? ' tracking' : ''}`}>
-        {tracked && <Tracker order={tracked} tracking={tracking} meta={meta} wide={full} onWide={setWide} onClose={() => { setWide(false); setMap('closed'); }} />}
+        {tracked && <Tracker order={tracked} others={byAge.filter((o) => o === tracked || !isOver(o.status))} onPick={setMap} tracking={tracking} meta={meta} wide={full} onWide={setWide} onClose={() => { setWide(false); setMap('closed'); }} />}
         <Chat cart={cart} onCart={onCart} busy={busy} setBusy={setBusy} checkoutRef={checkout} activity={activity} onActivity={onActivity} trace={trace} onMenu={browse}
           onOrder={onOrder} onTrack={setMap} hidden={full} draft={draft} setDraft={setDraft} voice={voice} order={tracked?.status ?? null}
           auto={profile.auto_order} onAuto={async (on) => setProfile(await api.saveProfile({ auto_order: on }))}
-          home={<><Home cart={cart} onCart={onCart} version={profile.version} onMenu={openMenu} /><footer className="foot"><p>Demo only. No real food is delivered.</p><button className="link" onClick={() => creditsDialog.current?.showModal()}>Photo and map credits</button></footer></>} />
+          home={<><Home cart={cart} onCart={onCart} city={profile.city} budget={profile.budget} version={profile.version} onMenu={openMenu} /><footer className="foot"><p>Demo only. No real food is delivered.</p><button className="link" onClick={() => creditsDialog.current?.showModal()}>Photo and map credits</button></footer></>} />
         {(!tracked || count > 0) && <aside aria-label="Cart" inert={full}><h2>Your cart</h2>{panel}</aside>}
       </main>
       <div className="bar" inert={full}>
         <button className="quiet" onClick={browse}>Menu</button>
-        <button className="primary" hidden={!count} onClick={() => cartDialog.current?.showModal()}>Cart, {count} {count === 1 ? 'item' : 'items'}, {inr(cart?.total ?? 0)}</button>
+        <button className="primary" hidden={!count} onClick={() => cartDialog.current?.showModal()}>Cart, {plural(count, 'item')}, {inr(cart ? totalOf(cart) : 0)}</button>
       </div>
       <dialog ref={menuDialog} className="menu" aria-labelledby="menu-title">
         {menu.n > 0 && <MenuBrowser key={menu.n} start={menu.start} auto={profile.auto_order} cart={cart} onCart={onCart} onClose={() => menuDialog.current?.close()} onReview={review} />}

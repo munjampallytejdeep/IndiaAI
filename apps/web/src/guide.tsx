@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import type { Cart, Order, OrderStatus } from '@twiggy/contracts';
+import { cartsIn, type Cart, type Order, type OrderStatus } from '@twiggy/contracts';
 import type { Meta } from './api.ts';
 import { TripMap } from './scene.tsx';
 import { TripPanel, type Tracking } from './tracking.tsx';
@@ -30,12 +30,12 @@ export function guidance(a: Activity, cart: Cart | null, order: OrderStatus | nu
     case 'tracking': if (order) return STATUS_LINE[order]; break;
     case 'answer': case 'start': break;
   }
-  return cart?.items.length ? 'Anything else, or shall we check out?' : 'Tell me what you feel like eating.';
+  return cart && cartsIn(cart).length ? 'Anything else, or shall we check out?' : 'Tell me what you feel like eating.';
 }
 
 /** The map side of the page while an order is tracked. */
-export function Tracker({ order, tracking, meta, wide, onWide, onClose }: {
-  order: Order; tracking: Tracking | null; meta: Meta | null; wide: boolean; onWide: (wide: boolean) => void; onClose: () => void;
+export function Tracker({ order, others, onPick, tracking, meta, wide, onWide, onClose }: {
+  order: Order; /** Every order still under way, with this one, oldest first. */ others: Order[]; onPick: (id: string) => void; tracking: Tracking | null; meta: Meta | null; wide: boolean; onWide: (wide: boolean) => void; onClose: () => void;
 }) {
   useEffect(() => {
     if (!wide) return;
@@ -46,6 +46,11 @@ export function Tracker({ order, tracking, meta, wide, onWide, onClose }: {
   return (
     <div className={`tracker${wide ? ' wide' : ''}`}>
       {tracking && meta ? <TripMap trip={tracking.trip} centres={meta.city_centres} wide={wide} onWide={onWide} onClose={onClose} /> : <div className="map" />}
+      {others.length > 1 && (
+        <div className="pills switcher" role="group" aria-label="Your orders">
+          {others.map((o) => <button key={o.order_id} aria-pressed={o.order_id === order.order_id} onClick={() => onPick(o.order_id)}>{o.restaurant_name}</button>)}
+        </div>
+      )}
       <TripPanel order={order} tracking={tracking} />
     </div>
   );

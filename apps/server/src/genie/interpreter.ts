@@ -108,6 +108,8 @@ export function scriptedInterpreter(vocabulary: () => Promise<Set<string>>): Int
       });
       let target: string | null = null;
       let intent: Interpretation['intent'];
+      // "make the dosa 2" puts the count last.
+      const count = hard.quantity ?? (hard.maxTotal ? undefined : Number(/\b([1-9]\d?)\W*$/.exec(hard.rest)?.[1]) || undefined);
       const has = (re: RegExp) => re.test(t);
       const criteria = query || hard.cuisine || hard.restaurantName || hard.exclude.length || hard.diet || hard.maxTotal
         || hard.maxEta || hard.minSpice || hard.maxSpice;
@@ -123,7 +125,7 @@ export function scriptedInterpreter(vocabulary: () => Promise<Set<string>>): Int
       else if (has(/\b(?:remove|delete|take out|take off)\b/)) {
         intent = 'remove';
         [target, query] = [query, null];
-      } else if (has(/\b(?:make (?:it|that)|change quantity|kar do|kardo)\b/) && hard.quantity) {
+      } else if (has(/\b(?:make (?:it|that|the)|change quantity|kar do|kardo)\b/) && count) {
         intent = 'set_quantity';
         [target, query] = [query, null];
       } else if (has(/\b(?:show|view|what's in|see)\b.*\bcart\b/)) intent = 'show_cart';
@@ -136,7 +138,7 @@ export function scriptedInterpreter(vocabulary: () => Promise<Set<string>>): Int
       const several = (intent === 'order' || intent === 'add') && wishes.length > 1;
       const value: Interpretation = {
         intent, query: several ? wishes[0]!.query : query, ...(several ? { also: wishes.slice(1, 6) } : {}), cuisine: hard.cuisine ?? null, restaurant_name: hard.restaurantName ?? null,
-        quantity: several ? wishes[0]!.quantity : hard.quantity ?? null, max_total: hard.maxTotal ?? null, max_total_exclusive: hard.maxTotalExclusive ?? null,
+        quantity: several ? wishes[0]!.quantity : (intent === 'set_quantity' ? count : hard.quantity) ?? null, max_total: hard.maxTotal ?? null, max_total_exclusive: hard.maxTotalExclusive ?? null,
         max_eta_minutes: hard.maxEta ?? null, min_spice: hard.minSpice ?? null, max_spice: hard.maxSpice ?? null,
         less_spicy: hard.lessSpicy, exclude_allergens: hard.exclude, unknown_exclusions: hard.unknownExclusions,
         diet: hard.diet ?? null, target,

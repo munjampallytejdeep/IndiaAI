@@ -46,7 +46,7 @@ export class Identity {
     const user = await this.db.user.create({
       data: {
         profile: { create: { diet: p.diet, allergens, city: p.city, address: `Simulated test address, ${p.city}`, ...centre, budgetPaise: toPaise(p.budget) } },
-        cart: { create: {} },
+        carts: { create: {} },
       },
     });
     return this.issue(user.id, 'api');
@@ -61,7 +61,7 @@ export class Identity {
         data: {
           email: s.email, passwordHash,
           profile: { create: { diet: s.diet, allergens, city: s.city, address: s.address, lat: s.lat, lng: s.lng, budgetPaise: toPaise(s.budget), autoOrder: s.auto_order } },
-          cart: { create: {} },
+          carts: { create: {} },
         },
       });
       return await this.issue(user.id, 'session');
