@@ -17,6 +17,31 @@ Keep `.env` and bearer tokens private. Leave `EVAL_TOKEN_ENABLED=false` outside 
 
 [Claude Code instructions](CLAUDE.md) · [Architecture and contracts](ARCHITECTURE.md) · [Build and evaluation plan](PLAN.md)
 
+## Test logins
+
+Open a private browser window and choose **Create an account**. Use a unique test email such as `judge-<random digits>@example.com` and choose a fresh password. Enter `1 Test Road, Bengaluru`, select vegetarian food and flag peanuts. Complete signup, then skip the tour to try the conversation below. Use the same email and password to sign back in. There is no shared password or pre-created judge account.
+
+For MCP testing, [request a temporary bearer token](#connect-an-external-assistant). Each request creates an isolated test user. The browser and MCP test users have separate carts.
+
+## Feature status
+
+| Feature | What reviewers can verify |
+| --- | --- |
+| Browser ordering | Signup, search, cart edits, approval, cancellation and tracking work locally. Delivery and payment are simulated. |
+| External assistants | All eight [MCP tools](ARCHITECTURE.md#api-and-typed-mcp-contract) are implemented. Run `npm run test:mcp` with the local server running. |
+| Live chat | One Gemini request reached an order preview in Docker. The full live evaluation is pending. |
+| Offline chat | Scripted mode uses catalogue rules. Its [evaluation](#evaluation) is reported separately. |
+| Public demo | Deployment and a signed-out browser check are pending. |
+
+## AI usage log
+
+| Date | Assistant or model | Work and verification |
+| --- | --- | --- |
+| 27 Dec 2026 | OpenAI Codex | Reviewed dependency findings, pinned patched versions, updated documentation and ran the build, unit, integration, browser and MCP checks. |
+| 27 Dec 2026 | Gemini 2.5 Flash | Interpreted a request for spicy vegetarian food under ₹300 in Bengaluru without peanuts. One successful call used 405 input and 143 output tokens. The app returned a preview. No order was placed. |
+
+Gemini interprets customer messages. The server checks constraints, computes totals and enforces approval. For local configuration, start from [`.env.example`](.env.example) using the setup helper below. Keep keys in the server environment.
+
 ## Try this conversation
 
 > Order something spicy under ₹300 that arrives in 30 minutes, no peanuts, I'm vegetarian.
@@ -140,8 +165,8 @@ Local results, 26 and 27 December 2026, Windows 11, Docker Desktop 4.103 with Po
 | Docker Compose, following [DOCKER-WINDOWS.md](DOCKER-WINDOWS.md) | Built, migrated, seeded and healthy, also from a clean clone with an empty data folder |
 | SDK client journey inside the container | 7 of 7 passed |
 | MCP Inspector (CLI mode) against the container | 8 tools, 8 input and 8 output schemas |
-| Gemini adapter | Request and response handling tested against a stubbed network only |
-| Hosted endpoints, hosted CI, live Gemini | Pending |
+| Gemini adapter | Stubbed tests and one live Docker chat with Gemini 2.5 Flash passed |
+| Hosted endpoints and hosted CI | Unverified |
 
 ### Evaluation
 
@@ -177,7 +202,7 @@ One long-running container serves the UI, API, MCP and the order simulator. It n
 
 | Submission item | Status |
 | --- | --- |
-| Public repository URL | Pending |
+| Public repository URL | [munjampallytejdeep/IndiaAI](https://github.com/munjampallytejdeep/IndiaAI), created 27 Dec 2026 at 12:53:23 UTC |
 | Deployed app and HTTPS /mcp URL | Pending |
 | Live evaluation report | Pending |
 

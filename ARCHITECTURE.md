@@ -31,6 +31,25 @@ flowchart TD
 | packages/db | Prisma migrations, repositories, import validation and seed |
 | scripts, tests, evals | Download, smoke tests, fixtures, live runner and reports |
 
+## Data model
+
+The [Prisma schema](packages/db/prisma/schema.prisma) defines the PostgreSQL tables and constraints.
+
+| Records | Relationship and purpose |
+| --- | --- |
+| User, Profile, Credential | A user owns preferences and credentials. A session identifies the user whose data each request may access. |
+| Restaurant, Dish | Each dish belongs to a restaurant. Catalogue IDs match the supplied dataset. |
+| Cart, CartLine, Confirmation | Cart lines hold quantities. A confirmation binds approval to a particular cart version so an edit invalidates the preview. |
+| Order, OrderLine, OrderEvent | Order lines capture the purchase. Events record changes for tracking and replay. |
+| Conversation, Turn | A conversation groups chat turns so the customer can resume an interaction. |
+
+## Design trade-offs
+
+- **One application container** simplifies local setup and keeps browser and API traffic on one origin. The simulator shares application resources until deployed separately.
+- **PostgreSQL for persistent state** lets orders survive restarts and supports transactional checkout. Local runs require migrations and a database.
+- **MCP for both chat and external clients** keeps commerce checks consistent. Each chat action incurs an additional HTTP call.
+- **Scripted mode** makes tests repeatable without provider credentials. Its vocabulary limits how well it handles unfamiliar requests.
+
 ## Identity and storage
 
 Use random 32-byte opaque tokens with a database digest, expiry and revocation. Hash passwords using Argon2id. Signup/login set an HttpOnly, SameSite cookie with Secure in production. Verify origin and CSRF on cookie writes. Rate-limit login and token creation without blocking the official suite. Validate configured hosts and origins, supporting non-browser MCP clients without an Origin header.
