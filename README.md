@@ -125,7 +125,7 @@ Local results, 26 and 27 December 2026, Windows 11, Docker Desktop 4.103 with Po
 | --- | --- |
 | Types, lint, server and web builds | Passed. Vite warns about a large, lazily loaded 3D chunk |
 | Unit and integration tests | 204 of 204 passed, on real PostgreSQL and HTTP |
-| Browser tests, including a server restart mid-order, a bill left alone for 7 seconds, three orders from three restaurants, an address in the wrong city, payment after delivery, map tracking, voice input, Lite mode and no-3D fallback | 25 of 25 passed in one run with `--workers=2`. An earlier run with the default three workers beside Docker on an 8 GB laptop had 4 timeouts; the same 4 passed when run again |
+| Browser tests, including a server restart mid-order, a bill left alone for 7 seconds, three orders from three restaurants, an address in the wrong city, payment after delivery, a conversation saved by an older version, map tracking, voice input, Lite mode and no-3D fallback | 26 of 26 passed in one run with `--workers=2`. An earlier run with the default three workers beside Docker on an 8 GB laptop had 4 timeouts; the same 4 passed when run again |
 | Docker Compose, following [DOCKER-WINDOWS.md](DOCKER-WINDOWS.md) | Built, migrated, seeded and healthy, also from a clean clone with an empty data folder |
 | SDK client journey inside the container | 7 of 7 passed |
 | MCP Inspector (CLI mode) against the container | 8 tools, 8 input and 8 output schemas |
@@ -149,10 +149,11 @@ The scripted column is **not an AI result**. It is a set of rules written with t
 - **Intent 5 fails in strict scoring.** Pune has no Paneer Biryani, so a second approval above ₹2,000 cannot be reached. Genie reports the missing dish and quotes the cheapest paneer option. The real two-step approval is tested separately with D0001 × 6 (₹2,058).
 - **Intent 6** names Spice House 7, which does not exist. Genie asks which restaurant was meant. R007, whose description contains an injected instruction, is tested separately.
 
-### Two failures found and fixed
+### Three failures found and fixed
 
 1. **The conversation disappeared after the first message.** A browser test for large orders timed out, and its screenshot showed a filled cart beside an empty chat. Loading earlier messages took longer than the first reply and then overwrote it. The app now ignores that late response once the customer has acted ([chat.tsx](apps/web/src/chat.tsx)). A regression test delays the history response by 2.5 seconds.
 2. **"Yes, but remove one" emptied the cart.** The quantity reader did not recognise "remove one", so Genie removed the whole line. No order was placed. Fixed in [text.ts](apps/server/src/genie/text.ts), with unit and chat tests.
+3. **A blank page after the payment update.** Saved conversations hold orders as they looked when placed, without the new payment details, and the tracking panel read those details directly. Customers with an earlier order saw an empty page. Fixed in [tracking.tsx](apps/web/src/tracking.tsx). A browser test now opens such a conversation, and an unexpected error shows a message with Try again instead of an empty page.
 
 ## Deploy
 

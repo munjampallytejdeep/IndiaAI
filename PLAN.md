@@ -103,7 +103,7 @@ Use the same denominator for failed cases. Label scripted-model runs separately.
 
 ## 5. Deployment and optional improvements
 
-- [x] Added at the owner's request: payment by UPI, card or cash after delivery (simulated), orange and brown colours, a logo, and an opening in which the logo forms from sparks out of Genie's hands. `npm run check`, `npx vitest run` (204 passed), `npm run build` and `npx playwright test --workers=2` (25 passed), 27 December 2026.
+- [x] Added at the owner's request: payment by UPI, card or cash after delivery (simulated), orange and brown colours, a logo, and an opening in which the logo forms from sparks out of Genie's hands. `npm run check`, `npx vitest run` (204 passed), `npm run build` and `npx playwright test --workers=2` (26 passed), 27 December 2026.
 - [ ] Build a multi-stage Docker image. Serve compiled assets and API on one HTTPS origin backed by managed PostgreSQL. Apply migrations and seed once during release. Use a long-running service for MCP, event streams and the worker. Disable buffering for streams and verify reconnects.
 - [ ] Configure secrets, allowed origins, readiness and database backups. Keep the eval endpoint available on the judging deployment with simulated orders only. Smoke-test externally without existing cookies. Verify public repo access while signed out.
 - [ ] After mandatory checks pass, add Hinglish first. Test “₹300 ke andar kuch teekha veg, moongfali nahi” and “do kar do”. Show the same preview and require an explicit affirmative reply.

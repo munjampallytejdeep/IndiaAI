@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Order, OrderRoute, OrderStatus } from '@twiggy/contracts';
 import { api } from './api.ts';
-import { inr, shortId } from './cart.tsx';
+import { inr, paymentOf, shortId } from './cart.tsx';
 import type { Trip } from './three/map.ts';
 
 const STOPS: [OrderStatus, string][] = [
@@ -66,7 +66,7 @@ export function TripPanel({ order, tracking, onPay }: { order: Order; tracking: 
     <section className="trip" aria-label="Live tracking">
       <dl>
         <div className="big"><dt>{timing[0]}</dt><dd>{timing[1]}</dd></div>
-        {onPay ? <div><button className="primary" onClick={onPay}>Pay {inr(order.total)}</button></div> : order.payment.status === 'paid' ? <div><dt>Payment</dt><dd>Paid</dd></div> : <div><dt>Demo rider</dt><dd>{route ? `${(route.distance_km * (1 - p)).toFixed(1)} km away` : '…'}</dd></div>}
+        {onPay ? <div><button className="primary" onClick={onPay}>Pay {inr(order.total)}</button></div> : paymentOf(order) === 'paid' ? <div><dt>Payment</dt><dd>Paid</dd></div> : <div><dt>Demo rider</dt><dd>{route ? `${(route.distance_km * (1 - p)).toFixed(1)} km away` : '…'}</dd></div>}
         <div className="trip-id"><dt>Order</dt><dd><code title={order.order_id}>{shortId(order.order_id)}</code> <button className="link" onClick={() => { void navigator.clipboard?.writeText(order.order_id).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); }).catch(() => {}); }}>{copied ? 'Copied' : 'Copy'}</button></dd></div>
       </dl>
       {order.status !== 'CANCELLED' && (

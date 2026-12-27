@@ -486,6 +486,25 @@ test('asks for payment when the food arrives, and never before', async ({ page }
   await expect(pay).toBeHidden();
 });
 
+test('a conversation saved before payment existed still opens', async ({ page }) => {
+  const crashes: string[] = [];
+  page.on('pageerror', (e) => crashes.push(e.message));
+  await signup(page);
+  await say(page, 'mysore masala dosa');
+  await page.getByRole('button', { name: 'Confirm order' }).click();
+  await expect(page.getByRole('region', { name: 'Order status' })).toBeVisible();
+  // Saved conversations keep each order as it looked on that day.
+  await page.route('**/api/chat/latest', async (route) => {
+    const response = await route.fetch();
+    const saved = JSON.stringify(await response.json(), (key, value: unknown) => (key === 'payment' ? undefined : value));
+    await route.fulfill({ response, body: saved });
+  });
+  await page.reload();
+  await expect(page.getByRole('region', { name: 'Order status' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Order progress' })).toBeVisible();
+  expect(crashes).toEqual([]);
+});
+
 test('lite mode keeps checkout and tracking without 3D downloads', async ({ page }) => {
   const heavy: string[] = [];
   page.on('request', (r) => { if (/\.(gltf|bin|hdr)$/.test(r.url())) heavy.push(r.url()); });

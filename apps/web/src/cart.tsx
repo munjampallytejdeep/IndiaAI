@@ -149,6 +149,7 @@ const STATUS: Record<OrderStatus, string> = {
 export const shortId = (id: string) => id.slice(0, 8).toUpperCase();
 const finished = (s: OrderStatus) => s === 'DELIVERED' || s === 'CANCELLED';
 /** Conversations saved before payments existed hold orders without this part. */
+/** Conversations saved before payment existed hold orders without it, so always ask here. */
 export const paymentOf = (o: Order | null) => (o?.payment as Order['payment'] | undefined)?.status;
 
 export function OrderCard({ initial, latest, onStatus, onTrack, onPay }: { initial: Order; /** What the page knows, which includes a payment made elsewhere. */ latest: Order | undefined; onStatus: (o: Order) => void; onTrack: (id: string) => void; onPay: (id: string) => void }) {

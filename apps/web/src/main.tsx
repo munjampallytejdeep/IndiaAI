@@ -1,4 +1,4 @@
-import { StrictMode, useCallback, useEffect, useRef, useState } from 'react';
+import { Component, StrictMode, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { addressProblem, totalOf, type Cart, type Order, type Profile } from '@twiggy/contracts';
 import { ApiError, api, type Meta } from './api.ts';
@@ -186,4 +186,14 @@ function Shop({ welcome, profile, setProfile, meta }: { /** Start with Genie sho
   );
 }
 
-createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);
+/** Without this an unexpected error would leave an empty page. */
+class Safety extends Component<{ children: ReactNode }, { broken: boolean }> {
+  override state = { broken: false };
+  static getDerivedStateFromError() { return { broken: true }; }
+  override render() {
+    if (!this.state.broken) return this.props.children;
+    return <main className="plain"><h1>Twiggy Genie</h1><p className="error" role="alert">This page could not be shown. Your orders are safe.</p><button className="primary" onClick={() => window.location.reload()}>Try again</button></main>;
+  }
+}
+
+createRoot(document.getElementById('root')!).render(<StrictMode><Safety><App /></Safety></StrictMode>);
