@@ -26,6 +26,9 @@ const STATUS: Partial<Record<ErrorCode, number>> = {
 /** Query strings arrive as text; convert only the known numeric, boolean and list filters. */
 function queryFilters(query: Request['query']) {
   const out: Record<string, unknown> = { ...query };
+  // Vercel adds the /api/:path* rewrite capture to the query string.
+  // Keep strict validation for every other key and for non-Vercel requests.
+  if (process.env.VERCEL === '1') delete out.path;
   for (const key of ['min_rating', 'max_price', 'max_total', 'max_eta_minutes', 'min_spice', 'max_spice', 'quantity', 'limit']) {
     if (typeof out[key] === 'string' && out[key] !== '') out[key] = Number(out[key]);
   }
