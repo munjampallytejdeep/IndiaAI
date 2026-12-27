@@ -193,6 +193,17 @@ The scripted column is **not an AI result**. It is a set of rules written with t
 
 ## Deploy
 
+### Vercel
+
+1. Import the repository root with the **Other** preset. Clear dashboard build and output overrides. [vercel.json](vercel.json) runs `npm run build`, serves `apps/web/dist` and forwards backend routes to [Express](api/server.js).
+2. Provision hosted PostgreSQL. Set Production variables `DATABASE_URL`, a new random `APP_SECRET` of at least 32 characters, `APP_ORIGIN=https://your-production-domain`, `GENIE_PROVIDER=gemini`, `GEMINI_MODEL` and `GEMINI_API_KEY`. Leave `MCP_URL` unset to use the production origin. Keep preview databases and credentials separate. Never upload your local Docker environment file.
+3. From a trusted checkout with the hosted database URL exported as `DATABASE_URL`, run `npm ci`, `npm run build` and `npm run release` to migrate and seed. Confirm the target first. Localhost database URLs cannot reach the hosted database.
+4. Redeploy and check `/readyz` for HTTP 200. Test signup and chat in a private window. The production domain must allow the server to call `/mcp`. Enable `EVAL_TOKEN_ENABLED=true` only for isolated judging with usage limits.
+
+Vercel advances due order states during tracking, payment and cancellation requests and active event streams. Use the container deployment for continuous background processing.
+
+### Docker
+
 One long-running container serves the UI, API, MCP and the order simulator. It needs a PostgreSQL database and HTTPS in front.
 
 1. Build the [Dockerfile](Dockerfile). Set the variables above, with APP_ORIGIN as the public https origin, MCP_URL as `http://127.0.0.1:<PORT>/mcp` and TRUST_PROXY as the number of proxies (usually 1).

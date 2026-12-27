@@ -509,7 +509,17 @@ export class Commerce {
 
   /* ---------- orders ---------- */
 
+  private async catchUp(userId: string, orderId: string) {
+    if (process.env.VERCEL !== '1') return;
+    const owned = await this.db.order.findFirst({ where: { id: orderId, userId }, select: { id: true } });
+    if (!owned) return;
+    for (let i = 0; i < TIMELINE.length; i++) {
+      if (!await this.advanceOrders(orderId)) break;
+    }
+  }
+
   async trackOrder(userId: string, orderId: string): Promise<Order> {
+    await this.catchUp(userId, orderId);
     const order = await this.db.order.findFirst({ where: { id: orderId, userId }, include: orderInclude });
     if (!order) throw new DomainError('NOT_FOUND', 'Order not found.');
     return toOrder(order);
@@ -533,6 +543,7 @@ export class Commerce {
   }
 
   async cancelOrder(userId: string, orderId: string): Promise<Order> {
+    await this.catchUp(userId, orderId);
     return this.db.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM orders WHERE id = ${orderId}::uuid AND user_id = ${userId}::uuid FOR UPDATE`;
       const order = await tx.order.findFirst({ where: { id: orderId, userId }, include: orderInclude });
@@ -552,6 +563,7 @@ export class Commerce {
 
   /** Payment after delivery. Simulated: nothing is charged. Paying twice returns the first payment. */
   async payOrder(userId: string, orderId: string, method: PaymentMethod): Promise<Order> {
+    await this.catchUp(userId, orderId);
     return this.db.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM orders WHERE id = ${orderId}::uuid AND user_id = ${userId}::uuid FOR UPDATE`;
       const order = await tx.order.findFirst({ where: { id: orderId, userId }, include: orderInclude });

@@ -80,6 +80,10 @@ export function createApp({ db, config, log, interpreter, clock = systemClock }:
   app.use(express.json({ limit: '64kb' }));
   app.use(cookieParser());
 
+  // Serverless instances can freeze between requests. Catch up due transitions
+  // on commerce requests and while a customer watches the delivery stream.
+  const onDemand = process.env.VERCEL === '1';
+
   /* ---------- authentication ---------- */
 
   const csrfFor = (sessionToken: string) => createHmac('sha256', config.secret).update(`csrf:${sessionToken}`).digest('base64url');
@@ -204,6 +208,7 @@ export function createApp({ db, config, log, interpreter, clock = systemClock }:
     res.on('close', () => { open = false; });
     for (let beat = 0; open; beat += 1) {
       try {
+        if (onDemand) await commerce.advanceOrders(order_id);
         for (const e of await commerce.orderEvents(userId, order_id, last)) {
           last = e.id;
           res.write(`id: ${e.id}\nevent: status\ndata: ${JSON.stringify({ order_id, status: e.status, at: e.at.toISOString() })}\n\n`);

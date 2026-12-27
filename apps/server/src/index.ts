@@ -12,7 +12,14 @@ import { createApp } from './http/app.ts';
 import { startSimulator } from './worker/simulator.ts';
 
 loadEnv({ quiet: true });
-const config = loadConfig(process.env);
+const serverless = process.env.VERCEL === '1';
+const origin = process.env.APP_ORIGIN?.split(',')[0]?.trim().replace(/\/$/, '');
+const config = loadConfig(serverless ? {
+  ...process.env,
+  NODE_ENV: 'production',
+  RUN_WORKER: 'false',
+  MCP_URL: process.env.MCP_URL || (origin && `${origin}/mcp`),
+} : process.env);
 const log = pino({ level: config.logLevel, redact: ['*.authorization', '*.cookie', '*.token', '*.password', '*.address'] });
 const db = createDb(config.databaseUrl);
 
@@ -26,20 +33,26 @@ const interpreter = config.provider === 'scripted'
   : geminiInterpreter(config.geminiKey, config.geminiModel);
 
 const { app, commerce } = createApp({ db, config: { ...config, webDir }, log, interpreter });
-const stopWorker = config.runWorker ? startSimulator(commerce, log) : async () => {};
-const server = app.listen(config.port, () => {
-  log.info({ port: config.port, model: interpreter.model, provider: interpreter.provider, modelReady: interpreter.ready }, 'listening');
-});
+export default app;
 
-let stopping = false;
-async function shutdown() {
-  if (stopping) return;
-  stopping = true;
-  server.close();
-  server.closeAllConnections();
-  await stopWorker();
-  await db.$disconnect();
-  process.exit(0);
+function listen() {
+  const stopWorker = config.runWorker ? startSimulator(commerce, log) : async () => {};
+  const server = app.listen(config.port, () => {
+    log.info({ port: config.port, model: interpreter.model, provider: interpreter.provider, modelReady: interpreter.ready }, 'listening');
+  });
+
+  let stopping = false;
+  async function shutdown() {
+    if (stopping) return;
+    stopping = true;
+    server.close();
+    server.closeAllConnections();
+    await stopWorker();
+    await db.$disconnect();
+    process.exit(0);
+  }
+  process.on('SIGINT', () => void shutdown());
+  process.on('SIGTERM', () => void shutdown());
 }
-process.on('SIGINT', () => void shutdown());
-process.on('SIGTERM', () => void shutdown());
+
+if (!serverless) listen();
