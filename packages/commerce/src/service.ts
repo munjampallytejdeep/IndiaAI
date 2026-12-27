@@ -504,7 +504,7 @@ export class Commerce {
       if (fresh.active) await this.emptyCart(tx, fresh.id);
       else await tx.cart.delete({ where: { id: fresh.id } });
       return toOrder(order);
-    });
+    }, { timeout: 15000 });
   }
 
   /* ---------- orders ---------- */
