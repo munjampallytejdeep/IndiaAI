@@ -2,7 +2,18 @@
 
 Genie helps a customer choose food, edit a cart and approve a simulated order. External assistants and Twiggy's chat use the same eight authenticated MCP tools.
 
-**Project status** · The application, tests and evaluation runner work locally. **Not done yet:** a run with a real language model, a public repository and a deployment. No public URLs were provided for verification.
+**India AI Open · Round 2** — [Run locally](#run-locally) · [Verify the build](#verification) · [Deploy](#deploy) · [Known limits](#known-limits)
+
+Start with scripted mode to try the full ordering flow without an API key. Sign up, choose a delivery city and try the conversation below. Review the cart before approving the order, then follow the simulated delivery. No money changes hands.
+
+| What you want to try | Where to start |
+| --- | --- |
+| Browser chat and order tracking | Open [the development site](http://localhost:5173) after running `npm run dev`. |
+| A low-graphics demo | Use [Lite mode](http://localhost:5173/?lite=1). |
+| An external assistant | Connect to `http://localhost:3000/mcp` with a bearer token. |
+| Live model responses | Configure Gemini in your local `.env` and restart the server. |
+
+Keep `.env` and bearer tokens private. Leave `EVAL_TOKEN_ENABLED=false` outside controlled evaluation runs. Enabling it lets unauthenticated callers create test accounts and obtain tokens.
 
 [Claude Code instructions](CLAUDE.md) · [Architecture and contracts](ARCHITECTURE.md) · [Build and evaluation plan](PLAN.md)
 
@@ -184,4 +195,4 @@ One long-running container serves the UI, API, MCP and the order simulator. It n
 - 3D scenes ([three/](apps/web/src/three/)) are decoration or repeat what is written beside them. The page works the same without WebGL, and they stay still when the system asks for reduced motion.
 - Voice is optional and uses the browser's own speech features, so some browsers send microphone audio to their vendor. Speech only fills the message box; the customer still presses Send. It was tested with a stand-in recogniser, not a real microphone.
 - Usual-order suggestions and shared carts are not built. Common Hinglish phrases are covered by tests; wider coverage depends on the live model.
-- `npm audit` reports four high advisories in the Prisma CLI's own dependencies (`effect`, `mysql2`). The CLI runs migrations only and handles no user input. The offered fix is Prisma 8, which had no matching `@prisma/client` release at build time.
+- The root package pins patched versions of `effect` and `mysql2` through npm overrides. When upgrading Prisma, review those pins and rerun `npm audit`, migrations and the test suite.
