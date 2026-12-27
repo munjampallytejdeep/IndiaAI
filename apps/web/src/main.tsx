@@ -17,6 +17,7 @@ import { Credits } from './photo.tsx';
 import { canSpeak, useVoice } from './voice.ts';
 import { isOver, useTracking } from './tracking.tsx';
 import '@fontsource-variable/anek-latin/standard.css';
+import '@fontsource/berkshire-swash/latin.css';
 import './theme.css';
 
 function App() {
@@ -142,7 +143,6 @@ function Shop({ welcome, profile, setProfile, meta }: { /** Start with Genie sho
           <button onClick={() => profileDialog.current?.showModal()}>Change</button>
         </div>
         <nav aria-label="Account">
-          {meta?.model.provider === 'scripted' && <span className="tag">Scripted demo</span>}
           {meta && !meta.model.ready && <span className="tag">Chat model not configured</span>}
           <button className="link" onClick={() => setTour(true)}>Tour</button>
           <button className="link" onClick={() => void api.logout().catch(() => {}).then(() => setProfile(null))}>Log out</button>

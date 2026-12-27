@@ -23,8 +23,7 @@ function ink(plain: boolean) {
     g.addColorStop(1, to);
     return g;
   };
-  c.font = '750 214px "Anek Latin Variable", sans-serif';
-  if ('fontStretch' in c) c.fontStretch = 'expanded';
+  c.font = '262px "Berkshire Swash", "Anek Latin Variable", serif';
   const [first, second] = ['Twiggy ', 'Genie'];
   const [a, b] = [c.measureText(first).width, c.measureText(second).width];
   const scale = Math.min(1, (W - 40) / (330 + a + b));
@@ -101,7 +100,7 @@ export interface Sign {
 }
 
 export async function createSign(): Promise<Sign> {
-  await document.fonts.load('750 214px "Anek Latin Variable"', 'Twiggy Genie').catch(() => {});
+  await document.fonts.load('262px "Berkshire Swash"', 'Twiggy Genie').catch(() => {});
   const mask = ink(true);
   const picture = new THREE.CanvasTexture(ink(false));
   picture.colorSpace = THREE.SRGBColorSpace;

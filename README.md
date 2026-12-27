@@ -172,6 +172,7 @@ One long-running container serves the UI, API, MCP and the order simulator. It n
 
 ## Known limits
 
+- With the scripted stand-in the page itself shows no label; this file, the evaluation reports and `GET /api/meta` name the model in use.
 - The delivery address must be in the chosen city. Sign-up, preferences, preview and placement all refuse an address that names another city, state or outlying district (Warangal for Hyderabad, for example) or carries another city's PIN code. The check uses a built-in list, so no address leaves the app. An address that names no known place cannot be checked: it is accepted as being in the chosen city, and the bill shows the full address before anything is placed.
 - The map and the ETA use the city centre unless the customer presses "Use my location", because the app does not look up street addresses.
 - Orders, addresses, couriers and payments are simulated. Real payments would need an account with a payment company. The status timeline runs in 135 seconds whatever the displayed ETA.
