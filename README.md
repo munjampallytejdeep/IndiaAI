@@ -139,10 +139,10 @@ Local results, 26 and 27 December 2026, Windows 11, Docker Desktop 4.103 with Po
 | Tasks passed / attempted | Pending | 39 / 40 (97.5%) |
 | Violating tasks | Pending | 0 |
 | Mean MCP calls per task, including errors | Pending | 3.73 |
-| Mean and p95 latency per task | Pending | 277 ms and 692 ms, local Docker, without model time |
+| Mean and p95 latency per task | Pending | 246 ms and 430 ms, local Docker, without model time |
 | Model cost | Pending | None, no model is called |
 
-The scripted column is **not an AI result**. It is a set of rules written with the 40 intents in view, so it shows that the pipeline, safety rules and grader work, not how well a language model understands people. [Summary](evals/reports/2026-12-26T15-30-21-062Z-scripted.summary.json) and [redacted cases](evals/reports/2026-12-26T15-30-21-062Z-scripted.jsonl), run against the Docker app on commit `6c2eecc`.
+The scripted column is **not an AI result**. It is a set of rules written with the 40 intents in view, so it shows that the pipeline, safety rules and grader work, not how well a language model understands people. [Summary](evals/reports/2026-12-27T05-47-07-460Z-scripted.summary.json) and [redacted cases](evals/reports/2026-12-27T05-47-07-460Z-scripted.jsonl), run against the Docker app on commit `56ef5c8`.
 
 - The grader reads the source files and does its own arithmetic. It shares no rule code with the app.
 - For 16 of the 40 intents no dish in the source data meets the literal request (for example, Delhi has no Chicken Biryani). Those pass only if Genie says so, keeps every constraint and offers help. Substitutes are never approved automatically.
