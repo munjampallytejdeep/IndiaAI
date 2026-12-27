@@ -46,7 +46,7 @@ For Genie, exchange the browser session internally for a short-lived token scope
 | dishes | Source id, restaurant_id FK, name, veg_type, jain_friendly, spice_level, allergens array, price_paise, prep_minutes, rating |
 | carts, cart_lines | One active cart per user, restaurant_id, version, active meal constraints, unique cart_id and dish_id pair, positive quantity |
 | confirmations | Unique digest, user_id, cart_id, cart and profile versions, snapshot hash, stage, expiry, consumed_at, resulting order_id |
-| orders, order_lines | Owner, restaurant, immutable address and item snapshots, totals, ETA, status, next_transition_at, unique final confirmation FK |
+| orders, order_lines | Owner, restaurant, immutable address and item snapshots, totals, ETA, status, next_transition_at, unique final confirmation FK, payment_method, payment_reference and paid_at (a check allows them only on a DELIVERED order) |
 | order_events | Increasing event ID, order_id, owner, status and timestamp, unique order and status pair |
 | conversations, turns | Owner, conversation state, version, selected line, displayed preview reference, protected pending token, turn ID for deduplication |
 
@@ -129,6 +129,7 @@ The implementation follows the contracts above. These points add detail or diffe
 | Filters and strictness | max_total_exclusive makes max_total a strict limit |
 | Spice | 0 to 5, because v1 contains 0 |
 | Second approval | Valid for three minutes; the first for five |
+| Payment | Added at the owner's request. POST /api/orders/:id/pay with method upi, card or cash marks the owner's DELIVERED order as paid, once, under a row lock, and returns a receipt number. Any other field, such as a card number, is rejected. Order has a payment object with status not_due, due or paid. It is a simulation, a customer action on the web page only, and neither an MCP tool nor something Genie can do |
 | Extra endpoints | DELETE /api/cart, GET /api/chat/latest and GET /api/meta support the UI |
 | Extra error codes | CITY_MISMATCH, OVER_PRICE, SPICE_MISMATCH, UNKNOWN_ALLERGEN, CONSTRAINT_RELAXATION and ALREADY_USED |
 | Order events | The SSE endpoint polls the event table each second. This is simple and works across processes, at the cost of one small query per open stream |

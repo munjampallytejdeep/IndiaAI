@@ -13,7 +13,7 @@ const STEPS: { title: string; text: string; at?: string[] }[] = [
   { title: 'See what is happening', text: 'This line shows every step and who is working now: you, me, the restaurant or the rider. When it says “Your turn”, I am waiting for you.', at: ['.rail'] },
   { title: 'Review before ordering', text: 'Check the bill, then say yes or press Confirm. Above ₹2,000 I ask twice.', at: ['.consent-note'] },
   { title: 'Your rules', text: 'I follow your diet and allergies in every search and every order. Press Change to edit them.', at: ['.prefs'] },
-  { title: 'After you order', text: 'Cooking, the ride and the delivery run by themselves, in about two minutes. You can watch them on the map. This is a demo, so no real food is sent.' },
+  { title: 'After you order', text: 'Cooking, the ride and the delivery run by themselves, in about two minutes. You can watch them on the map. When your food is here, you pay by UPI, card or cash. This is a demo, so no real food is sent and no real money moves.' },
 ];
 
 export function Tour({ voice, onClose }: { voice: ReturnType<typeof useVoice>; onClose: () => void }) {

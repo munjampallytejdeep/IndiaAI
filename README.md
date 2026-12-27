@@ -22,9 +22,11 @@ One message can name up to three dishes. Genie prefers one restaurant that has t
 
 **Browse menu** lists every restaurant in the city that has something for the saved diet and allergies, whatever the budget. Closed ones are marked. Searching for a dish there lists it at every restaurant, ready to add. If a dish passes the budget, the app says so and offers to raise the limit for that meal.
 
-**Genie as guide.** A new customer gets a six-step tour in which Genie points at each part of the page; **Tour** in the header repeats it. The home page is a conversation: Genie asks for a taste, a budget and a time, and the answers become an ordinary message. The line under the header shows all eight stages from the wish to the door and who is working now: the customer, Genie, the restaurant or the rider. *What Genie did* lists the real tool calls behind each reply. Genie announces each delivery stage, aloud if the voice is on, and as a browser alert if the customer pressed **Alert me** and the page is in the background.
+**Genie as guide.** A new customer gets a six-step tour in which Genie points at each part of the page; **Tour** in the header repeats it. The home page is a conversation: Genie asks for a taste, a budget and a time, and the answers become an ordinary message. The line under the header shows all nine stages from the wish to the payment and who is working now: the customer, Genie, the restaurant or the rider. *What Genie did* lists the real tool calls behind each reply. Genie announces each delivery stage, aloud if the voice is on, and as a browser alert if the customer pressed **Alert me** and the page is in the background.
 
 **Confirmation policy** · Genie always waits for a new affirmative turn or a confirmation button tied to the displayed bill. Legacy timer actions cannot place an order. Above ₹2,000 a second approval is required.
+
+**Paying** · The customer pays after the food arrives, by UPI, card or cash. The payment window opens by itself on delivery; "Pay later" keeps a Pay button on the order. The server refuses payment before delivery, for a cancelled order and for someone else's order, and paying twice returns the first receipt. It is a demo: no money moves, and the app never asks for a card number, UPI ID or PIN. Genie explains payment in the chat but cannot make one, and it is not an MCP tool.
 
 **Lite mode** · For a slower laptop, open http://localhost:3000/?lite=1 or http://localhost:5173/?lite=1 during development. The cart, conversation, approvals and live text tracking work without loading the 3D avatar or map. Remove the query string to return to the full view.
 
@@ -117,13 +119,13 @@ npm run eval -- --all   # needs a running app
 
 Browser tests use installed Edge on Windows. Elsewhere run `npx playwright install chromium` first.
 
-Local results, 26 December 2026, Windows 11, Docker Desktop 4.103 with PostgreSQL 18, Node 26.10 on the host and 22.24 in the container. [REVIEW.md](REVIEW.md) describes an earlier, separate run on Linux.
+Local results, 26 and 27 December 2026, Windows 11, Docker Desktop 4.103 with PostgreSQL 18, Node 26.10 on the host and 22.24 in the container. [REVIEW.md](REVIEW.md) describes an earlier, separate run on Linux.
 
 | Check | Result |
 | --- | --- |
 | Types, lint, server and web builds | Passed. Vite warns about a large, lazily loaded 3D chunk |
-| Unit and integration tests | 201 of 201 passed, on real PostgreSQL and HTTP |
-| Browser tests, including a server restart mid-order, a bill left alone for 7 seconds, three orders from three restaurants, an address in the wrong city, map tracking, voice input, Lite mode and no-3D fallback | 24 of 24 passed in one run with `--workers=2`. With the default three workers beside Docker on an 8 GB laptop, 4 timed out; the same 4 passed when run again |
+| Unit and integration tests | 204 of 204 passed, on real PostgreSQL and HTTP |
+| Browser tests, including a server restart mid-order, a bill left alone for 7 seconds, three orders from three restaurants, an address in the wrong city, payment after delivery, map tracking, voice input, Lite mode and no-3D fallback | 25 of 25 passed in one run with `--workers=2`. An earlier run with the default three workers beside Docker on an 8 GB laptop had 4 timeouts; the same 4 passed when run again |
 | Docker Compose, following [DOCKER-WINDOWS.md](DOCKER-WINDOWS.md) | Built, migrated, seeded and healthy, also from a clean clone with an empty data folder |
 | SDK client journey inside the container | 7 of 7 passed |
 | MCP Inspector (CLI mode) against the container | 8 tools, 8 input and 8 output schemas |
@@ -171,7 +173,7 @@ One long-running container serves the UI, API, MCP and the order simulator. It n
 
 - The delivery address must be in the chosen city. Sign-up, preferences, preview and placement all refuse an address that names another city, state or outlying district (Warangal for Hyderabad, for example) or carries another city's PIN code. The check uses a built-in list, so no address leaves the app. An address that names no known place cannot be checked: it is accepted as being in the chosen city, and the bill shows the full address before anything is placed.
 - The map and the ETA use the city centre unless the customer presses "Use my location", because the app does not look up street addresses.
-- Orders, addresses and couriers are simulated. The status timeline runs in 135 seconds whatever the displayed ETA.
+- Orders, addresses, couriers and payments are simulated. Real payments would need an account with a payment company. The status timeline runs in 135 seconds whatever the displayed ETA.
 - Allergen data is what the catalogue declares. It says nothing about cross-contact.
 - Allergens outside the seven catalogue values cannot be checked. Genie says so and asks how to continue.
 - The tracking map shows real streets, water and parks from OpenStreetMap, stored with the app, so no address is sent to a map service. The rider follows a route along real main roads, but the ride itself is simulated on the demo clock, one end of the route may be the nearest main road, and the buildings are illustrative. An address outside the mapped area gets a straight line. `GET /api/orders/:id/route` serves the trip to the order's owner only and is not an MCP tool.

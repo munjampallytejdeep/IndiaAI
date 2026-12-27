@@ -147,6 +147,9 @@ model Order {
   etaMinutes         Int          @map("eta_minutes")
   status             String
   nextTransitionAt   DateTime?    @map("next_transition_at") @db.Timestamptz(3)
+  paymentMethod      String?      @map("payment_method")
+  paymentReference   String?      @map("payment_reference")
+  paidAt             DateTime?    @map("paid_at") @db.Timestamptz(3)
   createdAt          DateTime     @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime     @map("updated_at") @db.Timestamptz(3)
   user               User         @relation(fields: [userId], references: [id], onDelete: Cascade)

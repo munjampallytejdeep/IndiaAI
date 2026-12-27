@@ -36,6 +36,41 @@ describe('an account that already holds an address in another city', () => {
   });
 });
 
+describe('payment after delivery', () => {
+  const placed = async () => {
+    const u = await user();
+    await u.ok('add_to_cart', { dish_id: 'D0001' });
+    const { confirmation_id } = await u.ok('preview_order', {});
+    const order = (await u.ok('place_order', { confirmation_id })) as Order;
+    const pay = (method: unknown, token = u.token) => app.rest(token, 'POST', `/api/orders/${order.order_id}/pay`, { method });
+    return { u, order, pay };
+  };
+  const deliver = async (id: string) => { app.clock.advance(140); for (let i = 0; i < 4; i += 1) await app.commerce.advanceOrders(id); };
+
+  it('is refused before delivery, taken once afterwards and shown to the owner', async () => {
+    const { u, order, pay } = await placed();
+    expect(order.payment).toEqual({ status: 'not_due', method: null, reference: null, paid_at: null });
+    expect((await pay('upi')).status).toBe(409);
+    await deliver(order.order_id);
+    expect(((await u.ok('track_order', { order_id: order.order_id })) as Order).payment.status).toBe('due');
+
+    const first = await pay('cash');
+    expect(first.status).toBe(200);
+    expect(first.body).toMatchObject({ status: 'DELIVERED', total: 343, payment: { status: 'paid', method: 'cash', reference: expect.stringMatching(/^TG-[0-9A-F]{8}$/) as string } });
+    // A second press, or two at once, never pays twice or changes the method.
+    const again = await Promise.all([pay('upi'), pay('card')]);
+    for (const r of again) expect(r.body.payment).toEqual(first.body.payment);
+  });
+  it('refuses other customers, unknown methods, card details and cancelled orders', async () => {
+    const { u, order, pay } = await placed();
+    expect((await pay('upi', (await user()).token)).status).toBe(404);
+    expect((await pay('cheque')).status).toBe(400);
+    expect((await app.rest(u.token, 'POST', `/api/orders/${order.order_id}/pay`, { method: 'card', card_number: '4111111111111111' })).status).toBe(400);
+    await u.ok('cancel_order', { order_id: order.order_id });
+    expect((await pay('upi')).body.error.message).toMatch(/nothing to pay/);
+  });
+});
+
 describe('eligibility on real rows', () => {
   it('blocks D0010 for peanut and D0002 for diet, leaving the cart empty', async () => {
     const u = await user();

@@ -228,7 +228,7 @@ const wheel = (x: number): Parameters<typeof fuse>[0][number] => [new THREE.Toru
 function scooter() {
   const body = '#e9ecee';
   const jacket = '#1f2a30';
-  const leaf = '#0b6b43';
+  const leaf = '#d85a0c';
   return mesh(fuse([
     wheel(0.2), wheel(-0.19), [new THREE.CylinderGeometry(0.022, 0.022, 0.04, 20).rotateX(Math.PI / 2), '#9aa2a6', 0.2, 0.08, 0], [new THREE.CylinderGeometry(0.022, 0.022, 0.04, 20).rotateX(Math.PI / 2), '#9aa2a6', -0.19, 0.08, 0],
     [new RoundedBoxGeometry(0.26, 0.03, 0.11, 3, 0.014), body, 0.03, 0.115, 0], [new RoundedBoxGeometry(0.25, 0.11, 0.11, 5, 0.045), body, -0.14, 0.175, 0], [new RoundedBoxGeometry(0.21, 0.03, 0.095, 3, 0.014), '#22211f', -0.11, 0.24, 0],
@@ -283,8 +283,8 @@ export async function createMap(host: HTMLElement, city: string, first: Trip, on
   const track = strips([route.line]);
   const ahead = strips([route.line]);
   const casing = { ...lineLayer(track, '#ffffff', 13), wide: 3.5 };
-  const left = { ...lineLayer(ahead, '#0f7a4d', 14), wide: 2.4 };
-  const done = { ...lineLayer(track.clone(), '#9db8aa', 15), wide: 2.4 };
+  const left = { ...lineLayer(ahead, '#d4570a', 14), wide: 2.4 };
+  const done = { ...lineLayer(track.clone(), '#d9b79c', 15), wide: 2.4 };
   const lines = [...layers, casing, left, done];
   scene.add(...lines.map((l) => l.object));
   const shade = new THREE.Mesh(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: 0.16, depthWrite: false }));
@@ -296,7 +296,7 @@ export async function createMap(host: HTMLElement, city: string, first: Trip, on
 
   const rider = scooter();
   rider.renderOrder = 21; // After the flat layers, which ignore depth.
-  const halo = mesh(new THREE.PlaneGeometry(1.5, 1.5).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: puff(), color: '#0f7a4d', transparent: true, opacity: 0.6, depthWrite: false }), 0, 0.012);
+  const halo = mesh(new THREE.PlaneGeometry(1.5, 1.5).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: puff(), color: '#d4570a', transparent: true, opacity: 0.6, depthWrite: false }), 0, 0.012);
   halo.castShadow = false;
   halo.receiveShadow = false;
   halo.renderOrder = 17;

@@ -21,7 +21,7 @@ export function Ask({ city, budget, busy, aloud, speak, onSay }: { city: string;
   const questions = [
     { ask: 'What would you like to eat?', note: `Pick a taste. I will search every open restaurant in ${city} for you.`, choices: TASTES },
     { ask: 'How much would you like to spend?', note: 'I never go above this without asking you.', choices: money },
-    { ask: 'How soon do you want it?', note: 'Then I show you the bill. After your yes, the rest happens by itself.', choices: TIMES },
+    { ask: 'How soon do you want it?', note: 'Then I show you the bill. After your yes I order it, and you pay when it arrives.', choices: TIMES },
   ];
   const q = questions[Math.min(step, 2)]!;
   const line = `${q.ask} ${q.note}`;

@@ -3,6 +3,7 @@ import { cartsIn, type Cart, type Order, type OrderStatus, type ToolName } from 
 import type { Meta } from './api.ts';
 import { TripMap } from './scene.tsx';
 import { TripPanel, type Tracking } from './tracking.tsx';
+import { paymentOf } from './cart.tsx';
 
 /** Where the customer is. Worked out from real results, never from what a model says. */
 export type Phase = 'start' | 'working' | 'answer' | 'choose' | 'approve' | 'approve_again' | 'stale' | 'tracking' | 'problem';
@@ -13,7 +14,7 @@ export const STATUS_LINE: Record<OrderStatus, string> = {
   ACCEPTED: 'The restaurant accepted your order.',
   PREPARING: 'Your food is being cooked.',
   OUT_FOR_DELIVERY: 'Your food is on the way.',
-  DELIVERED: 'Delivered. Enjoy your meal.',
+  DELIVERED: 'Your food is here. Enjoy your meal.',
   CANCELLED: 'That order is cancelled.',
 };
 
@@ -33,8 +34,8 @@ export function guidance(a: Activity, cart: Cart | null, order: OrderStatus | nu
 }
 
 /** The map side of the page while an order is tracked. */
-export function Tracker({ order, others, onPick, tracking, meta, wide, onWide, onClose }: {
-  order: Order; /** Every order still under way, with this one, oldest first. */ others: Order[]; onPick: (id: string) => void; tracking: Tracking | null; meta: Meta | null; wide: boolean; onWide: (wide: boolean) => void; onClose: () => void;
+export function Tracker({ order, others, onPick, onPay, tracking, meta, wide, onWide, onClose }: {
+  order: Order; /** Every order still under way, with this one, oldest first. */ others: Order[]; onPick: (id: string) => void; onPay: (id: string) => void; tracking: Tracking | null; meta: Meta | null; wide: boolean; onWide: (wide: boolean) => void; onClose: () => void;
 }) {
   useEffect(() => {
     if (!wide) return;
@@ -50,7 +51,7 @@ export function Tracker({ order, others, onPick, tracking, meta, wide, onWide, o
           {others.map((o) => <button key={o.order_id} aria-pressed={o.order_id === order.order_id} onClick={() => onPick(o.order_id)}>{o.restaurant_name}</button>)}
         </div>
       )}
-      <TripPanel order={order} tracking={tracking} />
+      <TripPanel order={order} tracking={tracking} onPay={paymentOf(order) === 'due' ? () => onPay(order.order_id) : null} />
     </div>
   );
 }

@@ -3,7 +3,7 @@ import { Prisma, type Db, type Tx } from '@twiggy/db';
 import {
   HIGH_VALUE_THRESHOLD, addressProblem,
   type Allergen, type Cart, type CartInput, type City, type Constraints, type Diet, type DishSummary, type Filters,
-  type MenuData, type Order, type OrderRoute, type OrderStatus, type PlaceResult, type Preview, type SearchData, type VegType,
+  type MenuData, type Order, type OrderRoute, type OrderStatus, type PaymentMethod, type PlaceResult, type Preview, type SearchData, type VegType,
 } from '@twiggy/contracts';
 import {
   DomainError, HIGH_VALUE_PAISE, distanceKm, etaMinutes, matchesQuery, mergeConstraints, normaliseAllergens,
@@ -550,6 +550,24 @@ export class Commerce {
     });
   }
 
+  /** Payment after delivery. Simulated: nothing is charged. Paying twice returns the first payment. */
+  async payOrder(userId: string, orderId: string, method: PaymentMethod): Promise<Order> {
+    return this.db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM orders WHERE id = ${orderId}::uuid AND user_id = ${userId}::uuid FOR UPDATE`;
+      const order = await tx.order.findFirst({ where: { id: orderId, userId }, include: orderInclude });
+      if (!order) throw new DomainError('NOT_FOUND', 'Order not found.');
+      if (order.paidAt) return toOrder(order);
+      if (order.status !== 'DELIVERED') {
+        throw new DomainError('CONFLICT', order.status === 'CANCELLED' ? 'This order was cancelled, so there is nothing to pay.' : 'You pay after the order is delivered.', { status: order.status });
+      }
+      return toOrder(await tx.order.update({
+        where: { id: orderId },
+        data: { paymentMethod: method, paymentReference: `TG-${randomBytes(4).toString('hex').toUpperCase()}`, paidAt: this.clock.now() },
+        include: orderInclude,
+      }));
+    });
+  }
+
   /**
    * Move due orders forward one step each. SKIP LOCKED lets several workers share the queue.
    * Returns the number moved, so the caller can loop until overdue work is drained.
@@ -596,6 +614,10 @@ function toOrder(o: OrderRow): Order {
       quantity: l.quantity, line_total: toRupees(l.unitPricePaise * l.quantity),
     })),
     total: toRupees(o.totalPaise), currency: 'INR', eta_minutes: o.etaMinutes, status: o.status as OrderStatus,
+    payment: {
+      status: o.paidAt ? 'paid' : o.status === 'DELIVERED' ? 'due' : 'not_due',
+      method: o.paymentMethod as PaymentMethod | null, reference: o.paymentReference, paid_at: o.paidAt?.toISOString() ?? null,
+    },
     created_at: o.createdAt.toISOString(), updated_at: o.updatedAt.toISOString(),
     history: o.events.map((e) => ({ event_id: e.id, status: e.status as OrderStatus, at: e.at.toISOString() })),
   };

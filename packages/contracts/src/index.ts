@@ -234,6 +234,17 @@ export const PreviewSchema = OnePreviewSchema.extend({
 });
 export type Preview = z.infer<typeof PreviewSchema>;
 
+export const PAYMENT_METHODS = ['upi', 'card', 'cash'] as const;
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+/** REST only, for the signed-in customer. No tool can pay. Card and bank details are never asked for. */
+export const PaymentInputSchema = z.strictObject({ method: z.enum(PAYMENT_METHODS) });
+const PaymentSchema = z.strictObject({
+  status: z.enum(['not_due', 'due', 'paid']),
+  method: z.enum(PAYMENT_METHODS).nullable(),
+  reference: z.string().nullable(),
+  paid_at: timestamp.nullable(),
+}).describe('Simulated payment. It falls due when the order is delivered, and only the customer can make it, on the Twiggy page.');
+
 export const OrderSchema = z.strictObject({
   order_id: orderId,
   restaurant_id: sourceId,
@@ -244,6 +255,7 @@ export const OrderSchema = z.strictObject({
   currency: z.literal('INR'),
   eta_minutes: z.number().int(),
   status: z.enum(ORDER_STATUSES),
+  payment: PaymentSchema,
   created_at: timestamp,
   updated_at: timestamp,
   history: z.array(z.strictObject({ event_id: z.number().int(), status: z.enum(ORDER_STATUSES), at: timestamp })),

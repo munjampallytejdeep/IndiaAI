@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ALLERGENS, CITIES, DIETS, MAX_KM_FROM_CENTRE, deliveryProblem, distanceKm, type City, type Diet, type Profile } from '@twiggy/contracts';
 import { ApiError, api, type Meta } from './api.ts';
 import { GeniePlace, genie } from './genie.tsx';
+import { Logo } from './logo.tsx';
 
 export const DIET_LABEL: Record<Diet, string> = { veg: 'Vegetarian', jain: 'Jain', eggetarian: 'Eggetarian', nonveg: 'Non-vegetarian' };
 export const allergenLabel = (a: string) => (a === 'tree_nut' ? 'tree nuts' : a);
@@ -91,7 +92,7 @@ function OrderFields() {
     <div className="stack">
       <p className="notice">Review the dishes, delivery address and total. Confirm only when everything looks right.</p>
       <p>Above ₹2,000, Genie asks twice. You can decline or edit the cart before checkout.</p>
-      <p className="hint">This demo simulates delivery. No payment is taken.</p>
+      <p>You pay after your food arrives, by UPI, card or cash.</p>
     </div>
   );
 }
@@ -141,7 +142,7 @@ export function AuthPage({ meta, onReady }: { meta: Meta | null; /** The second 
     <div className="auth" data-grade={grade}>
       <div className="auth-side">
         <GeniePlace shot="welcome" />
-        <p className="brand"><img src="/icon.svg" alt="" width={36} height={36} />Twiggy Genie</p>
+        <p className="brand"><Logo size={54} /></p>
         <p className="pitch" key={spoken}>{spoken}</p>
       </div>
       <main className="auth-form">
@@ -164,7 +165,7 @@ export function AuthPage({ meta, onReady }: { meta: Meta | null; /** The second 
             ? <button type="button" className="link" disabled={busy} onClick={() => setStep(step - 1)}>Back</button>
             : <button type="button" className="link" disabled={busy} onClick={() => { setMode(signup ? 'login' : 'signup'); setStep(0); }}>{signup ? 'Have an account? Log in' : 'New here? Create an account'}</button>}
         </form>
-        <p className="hint">Demo only. No real food is delivered.</p>
+        <p className="hint">Demo only. No real food is delivered and no real money moves.</p>
       </main>
     </div>
   );

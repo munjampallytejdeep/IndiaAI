@@ -8,6 +8,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { softwareGraphics, cloth, copies, group, mat, mesh, paint, puff, random } from './kit.ts';
 import { layTable } from './table.ts';
+import { SIGN_ENDS, createSign, type Sign } from './sign.ts';
 
 /** welcome: the whole login page, with dishes circling Genie. table: behind the laid table. tall: smoke and all. bust: head and shoulders. */
 export type Shot = 'welcome' | 'table' | 'tall' | 'bust';
@@ -30,7 +31,7 @@ export interface Stage {
 
 /** Wall, light from behind, light from the front. */
 const GRADES = [
-  ['#ffd9a8', '#5fe0b4', '#ffe6c8'], ['#ffb060', '#ffb13d', '#ffe2bd'], ['#7fb4ff', '#6fb2ff', '#f3e6da'], ['#8ce89a', '#7cf09a', '#fff0cf'], ['#ff8fb0', '#ff6f9c', '#ffe0d0'],
+  ['#ffd9a8', '#ff9a4a', '#ffe6c8'], ['#ffb060', '#ffb13d', '#ffe2bd'], ['#ff9d6b', '#ff7a3d', '#ffe3d0'], ['#ffd27a', '#ffc04a', '#fff0cf'], ['#ff8a5c', '#ff5f3a', '#ffe0d0'],
 ] as const;
 const LETTERS_PER_SECOND = 15;
 const SOUNDS: [RegExp, string][] = [
@@ -81,7 +82,7 @@ function turban() {
   const wrap = mesh(g, silkCloth);
 
   const gold = mat('#e2ab4a', 0.24, 1);
-  const stone = new THREE.MeshPhysicalMaterial({ color: '#0a6b4a', roughness: 0.06, clearcoat: 1, envMapIntensity: 1.6 });
+  const stone = new THREE.MeshPhysicalMaterial({ color: '#9c1420', roughness: 0.06, clearcoat: 1, envMapIntensity: 1.6 });
   const pearl = mat('#f6efe2', 0.22, 0.05);
   const brooch = group(mesh(new THREE.TorusGeometry(1.15, 0.2, 12, 40), gold), mesh(new THREE.SphereGeometry(1, 24, 16).scale(1, 1, 0.5), stone), copies(14, new THREE.SphereGeometry(0.24, 12, 10), pearl, (o, i) => { o.position.set(Math.cos(i / 14 * Math.PI * 2) * 1.62, Math.sin(i / 14 * Math.PI * 2) * 1.62, 0); }));
   // A spray of fine feathers.
@@ -118,7 +119,7 @@ function pearls(body: THREE.Object3D) {
   }
   const strands = copies(Math.max(1, spots.length), new THREE.SphereGeometry(1, 14, 10), mat('#f4ecdd', 0.24, 0.05), (o, i) => { if (spots[i]) { o.position.copy(spots[i][0]); o.scale.setScalar(spots[i][1]); } });
   const low = spots.reduce<THREE.Vector3 | null>((a, [p]) => (a && a.y < p.y ? a : p), null) ?? new THREE.Vector3(0, 130, 14);
-  const pendant = group(mesh(new THREE.SphereGeometry(1.05, 20, 14).scale(0.8, 1.1, 0.45), new THREE.MeshPhysicalMaterial({ color: '#0a6b4a', roughness: 0.06, clearcoat: 1 })), mesh(new THREE.TorusGeometry(1.05, 0.2, 10, 32).scale(0.84, 1.14, 1), mat('#e2ab4a', 0.24, 1)));
+  const pendant = group(mesh(new THREE.SphereGeometry(1.05, 20, 14).scale(0.8, 1.1, 0.45), new THREE.MeshPhysicalMaterial({ color: '#9c1420', roughness: 0.06, clearcoat: 1 })), mesh(new THREE.TorusGeometry(1.05, 0.2, 10, 32).scale(0.84, 1.14, 1), mat('#e2ab4a', 0.24, 1)));
   pendant.position.copy(low).add(new THREE.Vector3(0, -1.5, 0.3));
   return group(strands, pendant);
 }
@@ -137,7 +138,7 @@ function evening() {
     for (let i = 0; i < 70; i += 1) {
       const [x, y, size] = [r() * 1024, 60 + r() * r() * 330, 4 + r() * 13];
       const warm = r();
-      const colour = warm > 0.86 ? '120,200,170' : warm > 0.4 ? '255,190,105' : '255,150,70';
+      const colour = warm > 0.86 ? '255,214,150' : warm > 0.4 ? '255,190,105' : '255,150,70';
       const disc = c.createRadialGradient(x, y, 0, x, y, size);
       const strength = 0.1 + r() * 0.3;
       disc.addColorStop(0, `rgba(${colour},${strength})`);
@@ -207,7 +208,7 @@ function embers(count: number) {
 }
 
 function smoke(count: number) {
-  const puffs = Array.from({ length: count }, () => new THREE.Sprite(new THREE.SpriteMaterial({ map: puff(), color: '#a9d8cb', transparent: true, depthWrite: false, opacity: 0 })));
+  const puffs = Array.from({ length: count }, () => new THREE.Sprite(new THREE.SpriteMaterial({ map: puff(), color: '#efcfa9', transparent: true, depthWrite: false, opacity: 0 })));
   const root = group(...puffs);
   /** burst above 0 is the thick cloud Genie arrives in. */
   const move = (time: number, burst = 0) => puffs.forEach((s, i) => {
@@ -264,9 +265,11 @@ export async function createStage(): Promise<Stage> {
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.006;
   sun.shadow.radius = 4;
-  const rim = new THREE.DirectionalLight('#8fe0c4', 1.5);
+  const rim = new THREE.DirectionalLight('#ffb27a', 1.5);
   rim.position.set(1.4, 1.2, -1.6);
-  scene.add(sun, rim);
+  /** Light that the sparks and the new sign throw on Genie. */
+  const glow = new THREE.PointLight('#ff9038', 0, 3, 1.6);
+  scene.add(sun, rim, glow);
 
   const pictures = new THREE.TextureLoader();
   const skin = async (file: string, color = false) => { const t = await pictures.loadAsync(`/genie/${file}.webp`); if (color) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
@@ -351,6 +354,13 @@ export async function createStage(): Promise<Stage> {
   let blink = 2;
   let ring: Awaited<ReturnType<typeof platter>> | null = null;
   let ringAsked = false;
+  let sign: Sign | null = null;
+  let signAsked = false;
+  /** Seconds since the first spark. The opening plays once a visit; afterwards the sign just hangs there. */
+  let signClock = 0;
+  const hands = ['_L_Hand', '_R_Hand'].map((n) => bone(n) as THREE.Object3D | undefined);
+  const source = new THREE.Vector3();
+  const [handA, handB] = [new THREE.Vector3(), new THREE.Vector3()];
   /** 0 before Genie rises out of the smoke, 1 once everything is in place. */
   let arrived = 1;
   const gaze = new THREE.Vector2();
@@ -394,13 +404,15 @@ export async function createStage(): Promise<Stage> {
     skull.updateMatrixWorld(true);
     for (const b of [eyeL, eyeR]) turn(b, gaze.x * 0.24, gaze.y * 0.13);
   };
+  /** 1 while the sign takes shape and holds, 0 before and after. */
+  const drama = () => (sign ? THREE.MathUtils.smoothstep(signClock, 0, 1.2) * (1 - THREE.MathUtils.smoothstep(signClock, 4, SIGN_ENDS)) : 0);
   const frameUp = () => {
     const wide = camera.aspect;
     const sway = still.matches ? 0 : Math.sin(time * 0.23) * 0.035;
     if (shot === 'welcome') {
-      const far = Math.max(3.05, 2.5 / Math.min(wide, 1.4) + 1.1) + (1 - arrived) * 0.9;
+      const far = Math.max(3.05, 2.5 / Math.min(wide, 1.4) + 1.1) + (1 - arrived) * 0.9 - 0.3 * drama();
       camera.position.set(sway * 1.6, 0.8, far);
-      camera.lookAt(0, 0.56, -0.5);
+      camera.lookAt(0, 0.6, -0.5);
     } else if (shot === 'table') {
       // Wide banners put Genie on the right, beside the words.
       const far = wide > 1.6 ? 2.75 : wide > 1.2 ? 2.95 : 3.55;
@@ -426,6 +438,18 @@ export async function createStage(): Promise<Stage> {
     wall.material.color.copy(tint[0]!);
     rim.color.copy(tint[1]!);
     sun.color.copy(tint[2]!);
+    const dark = shot === 'welcome' ? drama() : 0;
+    sun.intensity = 2.6 * (1 - 0.55 * dark);
+    wall.material.color.multiplyScalar(1 - 0.5 * dark);
+    glow.intensity = dark * (1.1 + 0.25 * Math.sin(time * 17) * Math.sin(time * 7.3));
+    if (sign && shot === 'welcome') {
+      if (still.matches) signClock = SIGN_ENDS + 1;
+      else if (arrived > 0.45) { if (signClock === 0) play('present', false); signClock += dt; }
+      if (hands[0] && hands[1]) source.addVectors(hands[0].getWorldPosition(handA), hands[1].getWorldPosition(handB)).multiplyScalar(0.5);
+      else source.set(0, 0.45, -0.45);
+      sign.move(signClock, still.matches ? 0 : time, source);
+      glow.position.copy(sign.root.position).setZ(sign.root.position.z + 0.12);
+    }
     if (shot === 'welcome') {
       sparks.move(still.matches ? 3 : time);
       ring?.move(still.matches ? 0.6 : time, THREE.MathUtils.smoothstep(arrived, 0.3, 1), camera.position);
@@ -491,8 +515,22 @@ export async function createStage(): Promise<Stage> {
       sparks.root.visible = welcome;
       rim.intensity = welcome ? 3.4 : 1.5;
       if (ring) ring.root.visible = welcome;
+      if (sign) sign.root.visible = welcome;
+      next.classList.toggle('signed', welcome && sign !== null);
       if (welcome) arrived = 0;
       else { arrived = 1; GRADES[0].forEach((c, i) => goal[i]!.set(c)); }
+      if (!lowPower && welcome && !signAsked) {
+        signAsked = true;
+        // Without the sign the page keeps its ordinary logo.
+        createSign().then(async (s) => {
+          await renderer.compileAsync(s.root, camera, scene);
+          sign = s;
+          s.root.visible = shot === 'welcome';
+          scene.add(s.root);
+          if (shot === 'welcome') host?.classList.add('signed');
+          settle();
+        }).catch(() => {});
+      }
       if (!lowPower && welcome && !ringAsked) {
         ringAsked = true;
         // Only the login page needs these pictures. It is complete without them if one fails.

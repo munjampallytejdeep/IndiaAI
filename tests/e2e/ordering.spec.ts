@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
+import pg from 'pg';
 import { serverEnv } from '../../playwright.config.ts';
 
 const README_REQUEST = "Order something spicy under ₹300 that arrives in 30 minutes, no peanuts, I'm vegetarian.";
@@ -451,6 +452,39 @@ test('tracks an order by its ID on the map', async ({ page }) => {
   await expect(trip.getByText('Cancelled')).toBeVisible();
 });
 
+
+test('asks for payment when the food arrives, and never before', async ({ page }) => {
+  await signup(page);
+  await say(page, 'mysore masala dosa');
+  await expect(page.getByRole('region', { name: 'Order preview' })).toContainText('Pay on arrival');
+  await page.getByRole('button', { name: 'Confirm order' }).click();
+  const card = page.getByRole('region', { name: 'Order status' });
+  await expect(card).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Pay/ })).toHaveCount(0);
+
+  // Move this one order's clock past the delivery time.
+  const id = (await card.locator('code').getAttribute('title'))!;
+  const db = new pg.Client({ connectionString: serverEnv(0).DATABASE_URL });
+  await db.connect();
+  await db.query(`UPDATE orders SET created_at = created_at - interval '140 seconds', next_transition_at = next_transition_at - interval '140 seconds' WHERE id = $1`, [id]);
+  await db.end();
+
+  const pay = page.locator('dialog.pay');
+  await expect(pay.getByRole('heading')).toHaveText('Your food is here', { timeout: 25_000 });
+  await page.keyboard.press('Escape');
+  await expect(pay).toBeHidden();
+  await expect(page.getByRole('region', { name: 'Order progress' })).toContainText('Pay ₹272');
+  await card.getByRole('button', { name: 'Pay ₹272' }).click();
+  await pay.getByRole('radio', { name: /Cash/ }).check();
+  await pay.getByRole('button', { name: 'I paid ₹272 in cash' }).click();
+  await expect(pay.getByRole('heading')).toHaveText('Paid ₹272');
+  await pay.getByRole('button', { name: 'Done' }).click();
+  await expect(card).toContainText(/Paid by cash, receipt TG-/);
+
+  await page.reload();
+  await expect(card).toContainText(/Paid by cash, receipt TG-/);
+  await expect(pay).toBeHidden();
+});
 
 test('lite mode keeps checkout and tracking without 3D downloads', async ({ page }) => {
   const heavy: string[] = [];

@@ -152,6 +152,21 @@ describe('approval', () => {
   });
 });
 
+describe('paying', () => {
+  it('is only explained by Genie, never done', async () => {
+    const { token, chat } = await start();
+    const { preview } = await chat.say('mysore masala dosa');
+    const { order } = await chat.press('confirm', preview!.display_id);
+    expect((await chat.say('I want to pay by cash')).text).toMatch(/You pay when it arrives/);
+    app.clock.advance(140);
+    for (let i = 0; i < 4; i += 1) await app.commerce.advanceOrders(order!.order_id);
+    const due = await chat.say('pay now');
+    expect(due.text).toMatch(/₹272 is due/);
+    expect(due.tools).toEqual(['track_order']);
+    expect((await app.rest(token, 'GET', `/api/orders/${order!.order_id}`)).body.payment.status).toBe('due');
+  });
+});
+
 describe('explicit consent', () => {
   it('rejects legacy auto-order preferences and delayed timer events', async () => {
     const { token, chat } = await start();

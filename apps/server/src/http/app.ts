@@ -7,7 +7,7 @@ import helmet from 'helmet';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import {
-  CITIES, CartInputSchema, ChatRequestSchema, EvalProfileSchema, FiltersSchema, LoginSchema, OrderRefSchema,
+  CITIES, CartInputSchema, ChatRequestSchema, EvalProfileSchema, FiltersSchema, LoginSchema, OrderRefSchema, PaymentInputSchema,
   PlaceInputSchema, ProfilePatchSchema, SignupSchema, type ErrorCode,
 } from '@twiggy/contracts';
 import { Commerce, DomainError, Identity, TERMINAL, systemClock, type Clock, type Principal } from '@twiggy/commerce';
@@ -181,6 +181,11 @@ export function createApp({ db, config, log, interpreter, clock = systemClock }:
   });
   app.post('/api/orders/:id/cancel', auth, async (req, res) => {
     res.json(await commerce.cancelOrder(user(res), OrderRefSchema.parse({ order_id: req.params.id }).order_id));
+  });
+
+  app.post('/api/orders/:id/pay', auth, async (req, res) => {
+    const { method } = PaymentInputSchema.parse(req.body);
+    res.json(await commerce.payOrder(user(res), OrderRefSchema.parse({ order_id: req.params.id }).order_id, method));
   });
 
   const openStream = (res: Response) => {

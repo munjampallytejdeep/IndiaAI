@@ -148,8 +148,10 @@ const STATUS: Record<OrderStatus, string> = {
 /** Enough to recognise an order. The full ID is copied from the map panel. */
 export const shortId = (id: string) => id.slice(0, 8).toUpperCase();
 const finished = (s: OrderStatus) => s === 'DELIVERED' || s === 'CANCELLED';
+/** Conversations saved before payments existed hold orders without this part. */
+export const paymentOf = (o: Order | null) => (o?.payment as Order['payment'] | undefined)?.status;
 
-export function OrderCard({ initial, onStatus, onTrack }: { initial: Order; onStatus: (o: Order) => void; onTrack: (id: string) => void }) {
+export function OrderCard({ initial, latest, onStatus, onTrack, onPay }: { initial: Order; /** What the page knows, which includes a payment made elsewhere. */ latest: Order | undefined; onStatus: (o: Order) => void; onTrack: (id: string) => void; onPay: (id: string) => void }) {
   const [order, setOrder] = useState(initial);
   const [error, setError] = useState('');
   const [live, setLive] = useState(true);
@@ -158,7 +160,8 @@ export function OrderCard({ initial, onStatus, onTrack }: { initial: Order; onSt
   useEffect(() => { onStatus(order); }, [order, onStatus]);
 
   useEffect(() => {
-    if (done) return;
+    // A card restored from an earlier visit may not know that the order was paid.
+    if (done) { void api.order(id).then(setOrder).catch(() => {}); return; }
     // EventSource reconnects by itself and resends Last-Event-ID, so nothing is missed or repeated.
     const source = new EventSource(`/api/orders/${id}/events`);
     source.addEventListener('status', () => { setLive(true); void api.order(id).then(setOrder).catch(() => {}); });
@@ -173,7 +176,9 @@ export function OrderCard({ initial, onStatus, onTrack }: { initial: Order; onSt
       <p>{order.items.map((i) => `${i.quantity} × ${i.name}`).join(', ')}</p>
       <div className="line"><strong data-testid="order-status" role="status">{STATUS[order.status]}</strong><span className="hint">Order <code title={id}>{shortId(id)}</code></span></div>
       {!done && !live && <p className="hint" role="status">Reconnecting to live status…</p>}
+      {paymentOf(latest ?? order) === 'paid' && <p className="settled">Paid by {{ upi: 'UPI', card: 'card', cash: 'cash' }[latest!.payment.method!]}, receipt {latest!.payment.reference}</p>}
       <div className="row">
+        {paymentOf(latest ?? order) === 'due' && <button className="primary" onClick={() => onPay(id)}>Pay {inr(order.total)}</button>}
         <button className="quiet" onClick={() => onTrack(id)}>Track on map</button>
         {(order.status === 'PLACED' || order.status === 'ACCEPTED') && (
           <button className="link" onClick={() => void api.cancelOrder(id).then(setOrder).catch((e: unknown) => setError(e instanceof ApiError ? e.message : 'Could not cancel.'))}>Cancel order</button>

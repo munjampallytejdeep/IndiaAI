@@ -83,7 +83,7 @@ function PreviewCard({ budget, preview, current, place, cart, busy, onAnswer, on
       )}
       <div className="decide">
         <div className="line grand"><strong>Total</strong><strong>{inr(total)}</strong></div>
-        {usable && <p className="to">Delivers to {place}</p>}
+        {usable && <p className="to">Delivers to {place}. Pay on arrival.</p>}
         {/* Beside the button, so a long bill cannot scroll it out of sight. */}
         <p className="hint" data-testid="declared">{declared.length ? `Declares ${declared.map(allergenLabel).join(', ')}.` : 'No declared allergens.'} Cross-contact is possible.</p>
         {usable && (
@@ -121,9 +121,9 @@ function Steps({ events, latest }: { events: ChatEvent[]; latest: boolean }) {
   );
 }
 
-export function Chat({ cart, onCart, busy, setBusy, checkoutRef, activity, onActivity, onOrder, onTrack, hidden, draft, setDraft, voice, onMenu, order, city, address, budget, onCredits }: {
+export function Chat({ cart, onCart, busy, setBusy, checkoutRef, activity, onActivity, orders, onOrder, onPay, onTrack, hidden, draft, setDraft, voice, onMenu, order, city, address, budget, onCredits }: {
   cart: Cart | null; onCart: (c: Cart) => void; busy: boolean; setBusy: (b: boolean) => void; checkoutRef: RefObject<() => void>;
-  activity: Activity; onActivity: (a: Activity) => void; onOrder: (o: Order) => void; onTrack: (id: string) => void; hidden: boolean; draft: string; setDraft: (s: string) => void; voice: ReturnType<typeof useVoice>;
+  activity: Activity; onActivity: (a: Activity) => void; orders: Record<string, Order>; onOrder: (o: Order) => void; onPay: (id: string) => void; onTrack: (id: string) => void; hidden: boolean; draft: string; setDraft: (s: string) => void; voice: ReturnType<typeof useVoice>;
   onMenu: () => void; city: City; address: string; budget: number; onCredits: () => void;
   /** Status of the order on the map. */ order: OrderStatus | null;
 }) {
@@ -257,7 +257,7 @@ export function Chat({ cart, onCart, busy, setBusy, checkoutRef, activity, onAct
                     </ul>
                   );
                 }
-                if (e.type === 'order') return <OrderCard key={i} initial={e.order} onStatus={onOrder} onTrack={onTrack} />;
+                if (e.type === 'order') return <OrderCard key={i} initial={e.order} latest={orders[e.order.order_id]} onPay={onPay} onStatus={onOrder} onTrack={onTrack} />;
                 if (e.type === 'preview') {
                   return (
                     <PreviewCard budget={budget} key={i} place={namesCity(address, city) ? address : `${address}, ${city}`} preview={e.preview} current={e.preview.display_id === preview} cart={cart} busy={busy} onStale={onStale} onMenu={onMenu} onRefresh={() => say('checkout')}

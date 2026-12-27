@@ -272,6 +272,8 @@ class Turn {
       return this.say('There is no order waiting for approval here. Say "checkout" to preview your cart, or tell me what you would like to eat.');
     }
     if (isDecline(text)) return offer || pending ? this.declined() : this.say('Okay. Tell me what you would like instead.');
+    // Paying is done by the customer on the page. Genie only says what is due.
+    if (!pending && state.lastOrderIds?.length && /^(?:(?:how (?:do|can) i|can i|i (?:want|would like) to|i'?ll|let me) )?(?:pay|make (?:the |a )?payment)\b/i.test(text)) return this.track();
     const pick = offer?.type === 'add' ? readPick(text, offer.options.length) : null;
     if (offer && pick !== null) return this.accept(offer, pick);
     if (asksToDropSafety(text)) {
@@ -855,7 +857,7 @@ class Turn {
     delete this.state.retry;
     for (const order of orders) this.emit({ type: 'order', order });
     const each = and(orders.map((o) => `${o.restaurant_name} for ${inr(o.total)}`));
-    this.say(orders.length === 1 ? `Order placed with ${each}. Follow it on the map.` : `Placed ${orders.length} orders: ${each}. Follow each one on the map.`);
+    this.say(orders.length === 1 ? `Order placed with ${each}. Follow it on the map and pay when it arrives.` : `Placed ${orders.length} orders: ${each}. Follow each one on the map and pay when it arrives.`);
   }
 
   private async track() {
@@ -866,7 +868,8 @@ class Turn {
       const order = await this.must('track_order', { order_id });
       this.emit({ type: 'order', order });
       const status = order.status.toLowerCase().replaceAll('_', ' ');
-      lines.push(ids.length === 1 ? `Order ${order.order_id} is ${status}.` : `${order.restaurant_name}: ${status}.`);
+      const pay = { not_due: order.status === 'CANCELLED' ? '' : ' You pay when it arrives.', due: ` ${inr(order.total)} is due. Press Pay to choose UPI, card or cash.`, paid: ' It is paid.' }[order.payment.status];
+      lines.push((ids.length === 1 ? `Order ${order.order_id} is ${status}.` : `${order.restaurant_name}: ${status}.`) + pay);
     }
     this.say(lines.join(' '));
   }

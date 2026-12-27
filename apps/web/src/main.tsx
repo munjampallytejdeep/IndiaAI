@@ -2,13 +2,15 @@ import { StrictMode, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { addressProblem, totalOf, type Cart, type Order, type Profile } from '@twiggy/contracts';
 import { ApiError, api, type Meta } from './api.ts';
-import { CartPanel, countOf, inr, plural } from './cart.tsx';
+import { CartPanel, countOf, inr, paymentOf, plural } from './cart.tsx';
 import { Chat } from './chat.tsx';
 import { AuthPage, DIET_LABEL, ProfileEditor, allergenLabel } from './profile.tsx';
 import { genie } from './genie.tsx';
 import { STATUS_LINE, Tracker, type Activity } from './guide.tsx';
 import type { MenuStart } from './ask.tsx';
 import { Rail } from './journey.tsx';
+import { Logo } from './logo.tsx';
+import { PayDialog } from './pay.tsx';
 import { Tour, tourSeen } from './tour.tsx';
 import { MenuBrowser } from './menu.tsx';
 import { Credits } from './photo.tsx';
@@ -40,6 +42,10 @@ function App() {
   return <Shop welcome={isNew || !tourSeen()} profile={profile} setProfile={setProfile} meta={meta} />;
 }
 
+/** An order only ever moves forward here, from not due to due to paid. */
+const PAY_STEPS = ['not_due', 'due', 'paid'];
+const payStep = (o: Order) => PAY_STEPS.indexOf(paymentOf(o) ?? '');
+
 /** Alerts are optional and never asked for before the customer presses the button. */
 const mayAlert = () => ('Notification' in window ? Notification.permission : 'denied');
 
@@ -59,12 +65,17 @@ function Shop({ welcome, profile, setProfile, meta }: { /** Start with Genie sho
   const [menu, setMenu] = useState<{ n: number; start: MenuStart }>({ n: 0, start: null });
   const onOrder = useCallback((next: Order) => setOrders((all) => {
     const old = all[next.order_id];
-    return old && (old.updated_at > next.updated_at || old.status === next.status) ? all : { ...all, [next.order_id]: next };
+    return old && (old.updated_at > next.updated_at || (old.status === next.status && payStep(old) >= payStep(next))) ? all : { ...all, [next.order_id]: next };
   }), []);
   const onActivity = useCallback((a: Activity) => { setActivity(a); if (a.phase !== 'working') setMap(null); }, []);
   const count = countOf(cart);
   const byAge = Object.values(orders).sort((a, b) => a.created_at.localeCompare(b.created_at) || a.order_id.localeCompare(b.order_id));
   const underWay = byAge.filter((o) => !isOver(o.status));
+  /** The order whose bill was opened by hand, or has just been paid. */
+  const [paying, setPaying] = useState<string | null>(null);
+  const [later, setLater] = useState<string[]>([]);
+  // Food that has arrived is paid for straight away, unless the customer is writing or chose to pay later.
+  const toPay = paying ? orders[paying] ?? null : draft ? null : byAge.find((o) => paymentOf(o) === 'due' && !later.includes(o.order_id)) ?? null;
   // Several orders placed together: follow one that is still moving.
   const newest = underWay.at(-1) ?? byAge.at(-1) ?? null;
   const following = newest && (activity.phase === 'tracking' || (!count && !isOver(newest.status))) ? newest : null;
@@ -123,7 +134,7 @@ function Shop({ welcome, profile, setProfile, meta }: { /** Start with Genie sho
   return (
     <div className={`shop${full ? ' full' : ''}${misplaced && !full ? ' misplaced' : ''}`}>
       <header inert={full}>
-        <h1 className="brand"><img src="/icon.svg" alt="" width={32} height={32} />Twiggy Genie</h1>
+        <h1 className="brand"><Logo size={38} /></h1>
         <div className="prefs" role="group" aria-label="Your preferences">
           <div><span>{profile.city}</span><span>{DIET_LABEL[profile.diet]}</span>
           {profile.allergens.length > 0 && <span>{`No ${profile.allergens.map(allergenLabel).join(', ')}`}</span>}
@@ -137,12 +148,12 @@ function Shop({ welcome, profile, setProfile, meta }: { /** Start with Genie sho
           <button className="link" onClick={() => void api.logout().catch(() => {}).then(() => setProfile(null))}>Log out</button>
         </nav>
       </header>
-      {!full && <Rail activity={activity} items={count} order={tracked?.status ?? null} onAlerts={tracked && !isOver(tracked.status) && alerts === 'default' ? () => void Notification.requestPermission().then(setAlerts) : null} />}
+      {!full && <Rail activity={activity} items={count} order={tracked} onAlerts={tracked && !isOver(tracked.status) && alerts === 'default' ? () => void Notification.requestPermission().then(setAlerts) : null} />}
       {misplaced && !full && <p className="error misplaced-note" role="alert">{misplaced} Nothing can be ordered until this is fixed. <button className="link" onClick={() => profileDialog.current?.showModal()}>Fix address</button></p>}
       <main className={`columns${tracked ? ' tracking' : ''}`}>
-        {tracked && <Tracker order={tracked} others={byAge.filter((o) => o === tracked || !isOver(o.status))} onPick={setMap} tracking={tracking} meta={meta} wide={full} onWide={setWide} onClose={() => { setWide(false); setMap('closed'); }} />}
+        {tracked && <Tracker order={tracked} others={byAge.filter((o) => o === tracked || !isOver(o.status))} onPick={setMap} onPay={setPaying} tracking={tracking} meta={meta} wide={full} onWide={setWide} onClose={() => { setWide(false); setMap('closed'); }} />}
         <Chat cart={cart} onCart={onCart} busy={busy} setBusy={setBusy} checkoutRef={checkout} activity={activity} onActivity={onActivity} onMenu={browse}
-          onOrder={onOrder} onTrack={setMap} hidden={full} draft={draft} setDraft={setDraft} voice={voice} order={tracked?.status ?? null}
+          orders={orders} onOrder={onOrder} onPay={setPaying} onTrack={setMap} hidden={full} draft={draft} setDraft={setDraft} voice={voice} order={tracked?.status ?? null}
           city={profile.city} address={profile.address} budget={profile.budget} onCredits={() => creditsDialog.current?.showModal()} />
         {(!tracked || count > 0) && <aside aria-label="Cart" inert={full}><h2>Your cart</h2>{panel}</aside>}
       </main>
@@ -169,6 +180,7 @@ function Shop({ welcome, profile, setProfile, meta }: { /** Start with Genie sho
           {canSpeak && <label><input type="checkbox" checked={voice.aloud} onChange={voice.toggleAloud} />Read replies aloud</label>}
         </fieldset>
       </dialog>
+      <PayDialog order={toPay} onPaid={(o) => { setPaying(o.order_id); onOrder(o); }} onClose={() => { if (toPay) setLater((all) => [...all, toPay.order_id]); setPaying(null); }} />
       {tour && <Tour voice={voice} onClose={() => setTour(false)} />}
     </div>
   );
